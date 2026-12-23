@@ -1,0 +1,11 @@
+{
+  "word": [
+    "Time", "Weather & seasons", "Food & drink", "People & family", "Body & health", "Places", "Travel & transport",
+    "Home & objects", "Clothes & colours", "Work", "School & study", "Numbers & counting", "Nature & animals",
+    "Hobbies", "Actions", "Descriptions", "Greetings & phrases", "Question & pointing words", "Other"
+  ],
+  "grammar": [
+    "Particles", "Tenses & past", "Verbs", "Adjectives", "Sentence basics", "Questions", "Requests & permission",
+    "Counting & time", "Comparing", "Connecting sentences", "Other"
+  ]
+}

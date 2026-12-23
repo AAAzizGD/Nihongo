@@ -1,0 +1,119 @@
+// Merging two copies of the database. tools/database_rules.py has the same rules for the PC side;
+// both are tested against tests/merge-cases.json, so change them together.
+import { currentCompletion, findCorrections, textVersion } from './entries.js';
+
+export const FORMAT = 'nihongo-database';
+export const VERSION = 1;
+
+function mergeByKey(first, second, key, mergeTwo) {
+  const merged = new Map(first.map((item) => [item[key], item]));
+  for (const item of second) {
+    const existing = merged.get(item[key]);
+    merged.set(item[key], existing ? mergeTwo(existing, item) : item);
+  }
+  return [...merged.values()];
+}
+
+/** Newest edit wins for each field, and a completion for the current text beats a newer one for old text. */
+export function mergeEntry(first, second) {
+  const edits = { ...first.edits };
+  for (const [field, edit] of Object.entries(second.edits)) {
+    if (!edits[field] || edit.at > edits[field].at) edits[field] = edit;
+  }
+  // Deleted on either device means deleted.
+  const deletedAt = [first.deletedAt, second.deletedAt].filter(Boolean).sort().at(-1) ?? null;
+  const merged = { ...first, edits, deletedAt };
+
+  const version = textVersion(merged);
+  const rank = ({ completion }) => (completion ? `${completion.basedOn === version ? 1 : 0}${completion.completedAt}` : '');
+  merged.completion = rank(second) > rank(first) ? second.completion : first.completion;
+  return merged;
+}
+
+export function mergeDatabases(first, second) {
+  return {
+    entries: mergeByKey(first.entries, second.entries, 'id', mergeEntry),
+    stats: mergeByKey(first.stats, second.stats, 'key', (a, b) => (b.lastSeen > a.lastSeen ? b : a)),
+  };
+}
+
+const isText = (value) => typeof value === 'string';
+const isTextList = (value) => Array.isArray(value) && value.every(isText);
+const isExample = (value) => ['japanese', 'kana', 'romaji', 'english'].every((field) => isText(value?.[field]));
+
+function isValidCompletion(kind, completion) {
+  if (completion === null) return true;
+  const hasTexts = (fields) => fields.every((field) => isText(completion?.[field]));
+  if (!hasTexts(['basedOn', 'completedAt', 'correctionNote'])) return false;
+  if (kind === 'grammar') {
+    return hasTexts(['title', 'topic', 'explanation'])
+      && ['formation', 'mistakes', 'links'].every((field) => isTextList(completion[field]))
+      && Array.isArray(completion.examples) && completion.examples.every(isExample);
+  }
+  return hasTexts(['kanji', 'kana', 'romaji', 'meaning', 'wordType', 'verbGroup', 'category', 'note'])
+    && isExample(completion.example)
+    && (completion.forms === null || (typeof completion.forms === 'object' && Object.values(completion.forms).every(isText)));
+}
+
+function isValidEntry(entry) {
+  if (!entry || !isText(entry.id) || !['word', 'grammar'].includes(entry.kind) || !isText(entry.createdAt)) return false;
+  if (entry.deletedAt !== null && !isText(entry.deletedAt)) return false;
+  const typesByField = entry.kind === 'word'
+    ? { text: 'string', isLoanword: 'boolean', meaning: 'string', note: 'string' } : { text: 'string' };
+  const userIsValid = Object.entries(typesByField).every(([field, type]) => typeof entry.user?.[field] === type);
+  const editTypes = { ...typesByField, category: 'string' };
+  const editsAreValid = entry.edits && typeof entry.edits === 'object' && Object.entries(entry.edits)
+    .every(([field, edit]) => isText(edit?.at) && typeof edit.value === editTypes[field]);
+  return userIsValid && editsAreValid && isValidCompletion(entry.kind, entry.completion);
+}
+
+const isValidStat = (stat) => isText(stat?.key) && isText(stat.lastSeen)
+  && ['right', 'wrong', 'streak'].every((field) => Number.isInteger(stat[field]) && stat[field] >= 0);
+
+/** Checks a file before anything is imported. Throws an Error with a message for the user. */
+export function readDatabaseFile(text) {
+  let file;
+  try { file = JSON.parse(text); } catch { throw new Error('This file is damaged or is not a database file.'); }
+  if (file?.format !== FORMAT) throw new Error('This is not a database file from this app.');
+  if (file.version !== VERSION) throw new Error(`This file is version ${file.version}; the app reads version ${VERSION}. Update the app first.`);
+  if (!Array.isArray(file.entries) || !Array.isArray(file.stats)) throw new Error('This file is incomplete.');
+  const badEntry = file.entries.findIndex((entry) => !isValidEntry(entry));
+  if (badEntry !== -1) throw new Error(`Entry ${badEntry + 1} in this file is not valid. Nothing was imported.`);
+  if (!file.stats.every(isValidStat)) throw new Error('The quiz history in this file is not valid. Nothing was imported.');
+  return { entries: file.entries, stats: file.stats };
+}
+
+export function makeDatabaseFile(database, now) {
+  return JSON.stringify({ format: FORMAT, version: VERSION, exportedAt: now, ...database }, null, 1);
+}
+
+/** Compares before and after an import, for the review screen. */
+export function describeImport(local, incoming) {
+  const localById = new Map(local.entries.map((entry) => [entry.id, entry]));
+  const merged = mergeDatabases(local, incoming);
+  const live = merged.entries.filter((entry) => !entry.deletedAt);
+  const known = live.filter((entry) => localById.has(entry.id));
+
+  const completed = live.filter((entry) => {
+    const done = currentCompletion(entry);
+    return done && done.completedAt !== localById.get(entry.id)?.completion?.completedAt;
+  });
+  const isEdited = (entry) => Object.entries(entry.edits)
+    .some(([field, { at }]) => at !== localById.get(entry.id).edits[field]?.at);
+  return {
+    completed: completed.map((entry) => ({ entry, corrections: findCorrections(entry, entry.completion) })),
+    added: live.length - known.length,
+    edited: known.filter(isEdited).length,
+    deleted: merged.entries.filter((entry) => entry.deletedAt && localById.has(entry.id) && !localById.get(entry.id).deletedAt).length,
+  };
+}
+
+/** The merged database, leaving out Claude's version for entries the user rejected (they stay waiting). */
+export function applyImport(local, incoming, rejectedIds) {
+  const localById = new Map(local.entries.map((entry) => [entry.id, entry]));
+  const merged = mergeDatabases(local, incoming);
+  const entries = merged.entries.map((entry) => (rejectedIds.has(entry.id)
+    ? { ...entry, completion: localById.get(entry.id)?.completion ?? null }
+    : entry));
+  return { ...merged, entries };
+}
