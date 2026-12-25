@@ -4,6 +4,7 @@ import { el, field, openDialog, showMessage } from './dom.js';
 import { currentInput, deleteEntry, editEntry, editableFields, grammarView, newGrammar, wordView } from './entries.js';
 import { exampleBox, makeEntryList } from './entry-list.js';
 import { guard, guardSubmit } from './errors.js';
+import { parkButton } from './parked-view.js';
 import { loadEntries, requestSafeStorage, saveEntry } from './store.js';
 
 const describeNote = (entry) => {
@@ -86,7 +87,7 @@ export async function renderGrammar(screen) {
 
   screen.replaceChildren(
     el('h1', {}, 'Grammar'),
-    el('div', { class: 'row' }, el('button', { class: 'primary', onclick: addNote }, '+ Add note')),
+    el('div', { class: 'row' }, el('button', { class: 'primary', onclick: addNote }, '+ Add note'), parkButton()),
     makeEntryList(notes, categories.grammar, describeNote, openNote, 'No notes yet. Rough is fine: “past of desu is deshita”.').node,
   );
 }

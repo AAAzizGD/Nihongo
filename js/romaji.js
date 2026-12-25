@@ -76,6 +76,8 @@ function acceptedSpellings(units, index, vowelBefore) {
   const accepted = [...soundByKana.get(unit).accepted];
   if ('んン'.includes(unit) && next && 'bpm'.includes(next.romaji[0])) accepted.push('m');
   if (vowelBefore && LENGTHENERS[vowelBefore].includes(unit)) accepted.push('-');
+  // Genki writes せんこう as senkoo.
+  if (vowelBefore === 'o' && 'うウ'.includes(unit)) accepted.push('o');
   return accepted;
 }
 

@@ -1,4 +1,4 @@
-// One word or grammar note. No screen or database code.
+// One word, grammar note or parked idea. No screen or database code.
 //
 // entry.user        the first thing the user typed - never rewritten
 // entry.edits       later changes by the user, one per field: { meaning: { value, at } } - these always win
@@ -15,6 +15,8 @@ export const newWord = ({ text, isLoanword, meaning, note }, now) =>
   newEntry('word', { text, isLoanword, meaning, note }, now);
 
 export const newGrammar = ({ text }, now) => newEntry('grammar', { text }, now);
+
+export const newParked = ({ text }, now) => newEntry('parked', { text }, now);
 
 /** What the user typed, with their later edits applied. */
 export function currentInput(entry) {

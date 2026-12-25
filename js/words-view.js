@@ -1,10 +1,13 @@
 // Words tab: quick add, list, word details, edit, and flip cards.
 import { categorySelect, loadCategories } from './categories.js';
+import { openDeck, readSize, sizeSelect } from './deck.js';
 import { el, field, ja, openDialog, showMessage, tick } from './dom.js';
 import { deleteEntry, editEntry, editableFields, newWord, readTypedWord, wordView } from './entries.js';
 import { exampleBox, makeEntryList } from './entry-list.js';
 import { guard, guardSubmit } from './errors.js';
-import { loadEntries, requestSafeStorage, saveEntry } from './store.js';
+import { parkButton } from './parked-view.js';
+import { loadEntries, loadMeta, loadStats, requestSafeStorage, saveEntry, saveMeta } from './store.js';
+import { weakWordIds } from './word-quiz-logic.js';
 
 const describeWord = (entry) => {
   const { kanji, kana, romaji, meaning, category } = wordView(entry);
@@ -99,26 +102,72 @@ function openWord(entry, categories, onSaved) {
   ]);
 }
 
-function openFlipCards(entries) {
-  const cards = entries.map((entry) => ({ entry, order: Math.random() })).sort((a, b) => a.order - b.order);
+/** Shows the drawn cards one by one. `again` draws the next lot. */
+function showCards(cards, frontSide, markSeen, again) {
   let index = 0;
   let isFlipped = false;
-  const card = el('button', { class: 'flip-card', onclick: () => { isFlipped = !isFlipped; show(); } });
+  const card = el('button', { type: 'button', class: 'flip-card', onclick: () => { isFlipped = !isFlipped; show(); } });
   const count = el('p', { class: 'muted' });
+  const next = el('button', { type: 'button', class: 'primary' });
 
   function show() {
-    const { kanji, kana, romaji, meaning } = wordView(cards[index].entry);
-    card.replaceChildren(...(isFlipped
-      ? [el('strong', {}, meaning), kanji ? el('div', {}, ja(kana)) : '', el('div', { class: 'muted' }, romaji)].filter(Boolean)
-      : [el('span', { class: 'big-word', lang: 'ja' }, kanji || kana || romaji), el('div', { class: 'muted' }, 'Tap to turn')]));
+    const { kanji, kana, romaji, meaning } = wordView(cards[index]);
+    const japanese = [el('span', { class: 'big-word', lang: 'ja' }, kana || kanji || romaji), kanji && kana ? el('div', { lang: 'ja' }, kanji) : ''];
+    const sides = {
+      japanese: [...japanese, isFlipped ? el('div', { class: 'muted' }, romaji) : ''],
+      meaning: [el('strong', {}, meaning)],
+    };
+    const hidden = frontSide === 'japanese' ? 'meaning' : 'japanese';
+    card.replaceChildren(...sides[frontSide], ...(isFlipped ? sides[hidden] : [el('div', { class: 'muted' }, 'Tap to turn')]));
     count.textContent = `Card ${index + 1} of ${cards.length}`;
+    next.textContent = index === cards.length - 1 ? 'More cards' : 'Next';
   }
-  const move = (step) => { index = (index + step + cards.length) % cards.length; isFlipped = false; show(); };
-  show();
-  openDialog((close) => [count, card, el('div', { class: 'row' },
-    el('button', { onclick: () => move(-1) }, 'Back'),
-    el('button', { onclick: close }, 'Close'),
-    el('button', { class: 'primary', onclick: () => move(1) }, 'Next'))]);
+  const move = guard('Showing the card', async (step) => {
+    index = Math.max(0, index + step);
+    isFlipped = false;
+    show();
+    await markSeen(cards[index].id);
+  });
+  openDialog((close) => {
+    next.addEventListener('click', guard('Drawing more cards', async () => {
+      if (index < cards.length - 1) { await move(1); return; }
+      close();
+      await again();
+    }));
+    return [count, card, el('div', { class: 'row' },
+      el('button', { type: 'button', onclick: () => move(-1) }, 'Back'),
+      el('button', { type: 'button', onclick: close }, 'Close'),
+      next)];
+  });
+  move(0);
+}
+
+async function openFlipCards(entries) {
+  const settings = { size: '20', frontSide: 'japanese', ...await loadMeta('cardSettings', {}) };
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+
+  async function draw() {
+    const stats = new Map((await loadStats()).map((stat) => [stat.key, stat]));
+    const { chosen, markSeen } = await openDeck('cards', [...byId.keys()], weakWordIds(entries, stats), readSize(settings.size, entries.length));
+    showCards(chosen.map((id) => byId.get(id)), settings.frontSide, markSeen, draw);
+  }
+
+  const side = el('select', { onchange: (event) => { settings.frontSide = event.target.value; } },
+    el('option', { value: 'japanese' }, 'Japanese first'), el('option', { value: 'meaning' }, 'English first'));
+  side.value = settings.frontSide;
+  openDialog((close) => [
+    el('h1', {}, 'Flip cards'),
+    el('p', { class: 'muted' }, `Random cards from ${entries.length} words. Each comes up once before any repeats, except words you got wrong in the quiz.`),
+    field('How many', sizeSelect(settings.size, (event) => { settings.size = event.target.value; })),
+    field('Show', side),
+    el('div', { class: 'row' },
+      el('button', { type: 'button', onclick: close }, 'Cancel'),
+      el('button', { type: 'button', class: 'primary', onclick: guard('Drawing the cards', async () => {
+        await saveMeta('cardSettings', settings);
+        close();
+        await draw();
+      }) }, 'Start')),
+  ]);
 }
 
 export async function renderWords(screen) {
@@ -132,10 +181,11 @@ export async function renderWords(screen) {
     el('h1', {}, 'Words'),
     el('div', { class: 'row' },
       el('button', { class: 'primary', onclick: () => openAddForm(words, reload) }, '+ Add word'),
-      el('button', { disabled: !words.length, onclick: () => {
+      el('button', { disabled: !words.length, onclick: guard('Opening flip cards', async () => {
         const shown = list.shown();
-        if (shown.length) openFlipCards(shown); else showMessage('No words match the search.');
-      } }, 'Flip cards')),
+        if (shown.length) await openFlipCards(shown); else showMessage('No words match the search.');
+      }) }, 'Flip cards'),
+      parkButton()),
     list.node,
   );
 }

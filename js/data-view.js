@@ -4,6 +4,7 @@ import { currentInput, grammarView, isWaiting, lastChangedAt, wordView } from '.
 import { guard } from './errors.js';
 import { applyImport, describeImport, makeDatabaseFile, readDatabaseFile } from './merge.js';
 import { offlineStatus } from './offline.js';
+import { parkButton, parkedList } from './parked-view.js';
 import { loadDatabase, loadMeta, requestSafeStorage, saveDatabase, saveMeta } from './store.js';
 
 function deviceName() {
@@ -34,7 +35,7 @@ function describeCompleted(entry) {
 }
 
 function renderReview(screen, fileName, incoming, local) {
-  const { completed, added, edited, deleted } = describeImport(local, incoming);
+  const { sorted, completed, added, edited, deleted } = describeImport(local, incoming);
   const rejected = new Set();
   const corrected = completed.filter(({ corrections }) => corrections.length);
   const plain = completed.filter(({ corrections }) => !corrections.length);
@@ -57,7 +58,9 @@ function renderReview(screen, fileName, incoming, local) {
   screen.replaceChildren(
     el('h1', {}, 'Check before importing'),
     el('p', { class: 'muted' }, fileName),
-    el('p', {}, `New from the other device: ${added}. Edited there: ${edited}. Deleted there: ${deleted}.`),
+    el('p', {}, `New: ${added}. Edited on another device: ${edited}. Deleted there: ${deleted}.`),
+    sorted.length ? el('fieldset', {}, el('legend', {}, `Parked ideas sorted (${sorted.length})`),
+      sorted.map(({ text, into }) => el('p', {}, `${text} → ${into.join(', ')}`))) : '',
     corrected.length ? el('fieldset', {}, el('legend', {}, `Corrected by Claude (${corrected.length})`), corrected.map(reviewRow)) : '',
     plain.length ? el('fieldset', {}, el('legend', {}, `Completed (${plain.length})`), plain.map(reviewRow)) : '',
     completed.length ? el('p', { class: 'muted' }, 'Untick anything you do not agree with. It stays waiting.') : '',
@@ -87,15 +90,17 @@ export async function renderData(screen) {
     notBackedUp ? el('p', { class: 'notice' }, `${notBackedUp} changes are only on this device. Export to back them up.`) : '',
     el('p', { class: 'muted' }, lastExportAt ? `Last export: ${new Date(lastExportAt).toLocaleString()}` : 'Never exported.'),
     offlineStatus,
+    parkedList(live, () => renderData(screen)),
     el('div', { class: 'row' },
       el('button', { class: 'primary', onclick: guard('Exporting', () => exportDatabase(screen)) }, 'Export'),
-      el('button', { onclick: () => file.click() }, 'Import')),
+      el('button', { onclick: () => file.click() }, 'Import'),
+      parkButton(() => renderData(screen))),
     file,
     el('h2', {}, 'How to update'),
     el('ol', {},
       el('li', {}, 'Tap Export. The file goes to Downloads.'),
       el('li', {}, 'Copy it to database\\inbox in the project folder on the PC.'),
-      el('li', {}, 'Open a Claude chat there and say “update”.'),
+      el('li', {}, 'Open a Claude chat there and say “nihongo update”.'),
       el('li', {}, 'Copy the new file from database\\outbox to this device and tap Import.')),
     el('p', { class: 'muted' }, 'Import adds to what you have. Words added in the meantime are kept.'),
   );

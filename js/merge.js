@@ -1,6 +1,6 @@
 // Merging two copies of the database. tools/database_rules.py has the same rules for the PC side;
 // both are tested against tests/merge-cases.json, so change them together.
-import { currentCompletion, findCorrections, textVersion } from './entries.js';
+import { currentCompletion, currentInput, findCorrections, grammarView, textVersion, wordView } from './entries.js';
 
 export const FORMAT = 'nihongo-database';
 export const VERSION = 1;
@@ -41,14 +41,23 @@ const isText = (value) => typeof value === 'string';
 const isTextList = (value) => Array.isArray(value) && value.every(isText);
 const isExample = (value) => ['japanese', 'kana', 'romaji', 'english'].every((field) => isText(value?.[field]));
 
+function isPracticeItem(item) {
+  if (!isText(item?.english)) return false;
+  if (item.type === 'order') return isTextList(item.words) && (item.alsoRight === undefined || isTextList(item.alsoRight));
+  return item.type === 'choice' && [item.instruction, item.question, item.answer].every(isText)
+    && isTextList(item.choices) && item.choices.includes(item.answer);
+}
+
 function isValidCompletion(kind, completion) {
   if (completion === null) return true;
   const hasTexts = (fields) => fields.every((field) => isText(completion?.[field]));
   if (!hasTexts(['basedOn', 'completedAt', 'correctionNote'])) return false;
+  if (kind === 'parked') return isTextList(completion.sortedInto);
   if (kind === 'grammar') {
     return hasTexts(['title', 'topic', 'explanation'])
       && ['formation', 'mistakes', 'links'].every((field) => isTextList(completion[field]))
-      && Array.isArray(completion.examples) && completion.examples.every(isExample);
+      && Array.isArray(completion.examples) && completion.examples.every(isExample)
+      && (completion.practice === undefined || (Array.isArray(completion.practice) && completion.practice.every(isPracticeItem)));
   }
   return hasTexts(['kanji', 'kana', 'romaji', 'meaning', 'wordType', 'verbGroup', 'category', 'note'])
     && isExample(completion.example)
@@ -56,7 +65,7 @@ function isValidCompletion(kind, completion) {
 }
 
 function isValidEntry(entry) {
-  if (!entry || !isText(entry.id) || !['word', 'grammar'].includes(entry.kind) || !isText(entry.createdAt)) return false;
+  if (!entry || !isText(entry.id) || !['word', 'grammar', 'parked'].includes(entry.kind) || !isText(entry.createdAt)) return false;
   if (entry.deletedAt !== null && !isText(entry.deletedAt)) return false;
   const typesByField = entry.kind === 'word'
     ? { text: 'string', isLoanword: 'boolean', meaning: 'string', note: 'string' } : { text: 'string' };
@@ -94,13 +103,20 @@ export function describeImport(local, incoming) {
   const live = merged.entries.filter((entry) => !entry.deletedAt);
   const known = live.filter((entry) => localById.has(entry.id));
 
-  const completed = live.filter((entry) => {
+  const updated = live.filter((entry) => {
     const done = currentCompletion(entry);
     return done && done.completedAt !== localById.get(entry.id)?.completion?.completedAt;
   });
+  const completed = updated.filter(({ kind }) => kind !== 'parked');
+  const nameOf = (entry) => (entry.kind === 'word' ? wordView(entry).kana : grammarView(entry).title);
+  const sorted = updated.filter(({ kind }) => kind === 'parked').map((entry) => ({
+    text: currentInput(entry).text,
+    into: live.filter(({ id }) => entry.completion.sortedInto.includes(id)).map(nameOf),
+  }));
   const isEdited = (entry) => Object.entries(entry.edits)
     .some(([field, { at }]) => at !== localById.get(entry.id).edits[field]?.at);
   return {
+    sorted,
     completed: completed.map((entry) => ({ entry, corrections: findCorrections(entry, entry.completion) })),
     added: live.length - known.length,
     edited: known.filter(isEdited).length,

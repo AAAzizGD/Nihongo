@@ -3,12 +3,14 @@ import { renderData } from './data-view.js';
 import { el } from './dom.js';
 import { catchEverything, guard } from './errors.js';
 import { renderGrammar } from './grammar-view.js';
+import { renderKanji } from './kanji-view.js';
 import { startOffline } from './offline.js';
 import { renderQuiz } from './quiz-view.js';
 import { renderWords } from './words-view.js';
 
 const TABS = [
   { name: 'Quiz', render: renderQuiz },
+  { name: 'Kanji', render: renderKanji },
   { name: 'Words', render: renderWords },
   { name: 'Grammar', render: renderGrammar },
   { name: 'Update', render: renderData },
