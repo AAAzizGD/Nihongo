@@ -1,10 +1,12 @@
 // Update tab: update with Claude, export as a backup or for the PC, and import with review.
-import { el, showMessage, tick } from './dom.js';
+import { loadCategories } from './categories.js';
+import { downloadFile, el, showMessage, tick } from './dom.js';
 import { currentInput, grammarView, isWaiting, lastChangedAt, wordView } from './entries.js';
 import { guard } from './errors.js';
-import { applyImport, describeImport, makeDatabaseFile, readDatabaseFile } from './merge.js';
+import { FORMAT, applyImport, describeImport, makeDatabaseFile, readDatabaseFile } from './merge.js';
 import { offlineStatus } from './offline.js';
 import { parkButton, parkedList } from './parked-view.js';
+import { readAnswer } from './phone-update.js';
 import { phoneUpdateBox } from './phone-update-view.js';
 import { loadDatabase, loadMeta, requestSafeStorage, saveDatabase, saveMeta } from './store.js';
 
@@ -12,12 +14,6 @@ function deviceName() {
   if (/Android/i.test(navigator.userAgent)) return 'phone';
   // An iPad reports itself as a Mac, but a Mac has no touch screen.
   return /iPad|iPhone/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? 'ipad' : 'pc';
-}
-
-function downloadFile(name, text) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  el('a', { href: url, download: name }).click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 async function exportDatabase(screen) {
@@ -35,17 +31,28 @@ function describeCompleted(entry) {
   return `${kanji || kana} (${romaji}) – ${meaning} · ${category}`;
 }
 
+/** Entries that went into other ones. `row(id, label)` gives a tick to refuse it. */
+const movedList = (heading, items, row) => (items.length ? el('fieldset', {}, el('legend', {}, `${heading} (${items.length})`),
+  items.map(({ id, text, into }) => row(id, `${text} → ${into.join(', ')}`))) : '');
+
+/** Both a database file and an answer from Claude can be opened. */
+async function readFile(text, entries) {
+  if (text.includes('"answers"') && !text.includes(FORMAT)) return readAnswer(text, entries, await loadCategories(), new Date().toISOString());
+  return { incoming: readDatabaseFile(text), problems: [] };
+}
+
 /** `problems` are lines about anything that was left out. */
 function renderReview(screen, source, incoming, local, problems = []) {
-  const { sorted, duplicates, newPractice, completed, added, edited, deleted } = describeImport(local, incoming);
+  const { sorted, tidied, duplicates, refreshed, completed, added, edited, deleted } = describeImport(local, incoming);
   const rejected = new Set();
   const corrected = completed.filter(({ corrections }) => corrections.length);
   const plain = completed.filter(({ corrections }) => !corrections.length);
 
+  const tickRow = (id, label) => tick(label, el('input', { type: 'checkbox', checked: true, onchange: (event) => {
+    if (event.target.checked) rejected.delete(id); else rejected.add(id);
+  } }));
   const reviewRow = ({ entry, corrections }) => el('div', {},
-    tick(describeCompleted(entry), el('input', { type: 'checkbox', checked: true, onchange: (event) => {
-      if (event.target.checked) rejected.delete(entry.id); else rejected.add(entry.id);
-    } })),
+    tickRow(entry.id, describeCompleted(entry)),
     entry.kind === 'word' ? el('p', { class: 'muted' }, `You typed: ${currentInput(entry).text} – ${currentInput(entry).meaning}`) : '',
     corrections.map((line) => el('p', { class: 'notice' }, `Corrected: ${line}`)));
 
@@ -62,14 +69,14 @@ function renderReview(screen, source, incoming, local, problems = []) {
     el('p', { class: 'muted' }, source),
     problems.length ? el('fieldset', {}, el('legend', {}, `Left out (${problems.length})`), problems.map((line) => el('p', {}, line))) : '',
     el('p', {}, `New: ${added}. Edited on another device: ${edited}. Deleted there: ${deleted}.`),
-    newPractice ? el('p', {}, `New practice questions for ${newPractice} entries you already have.`) : '',
+    refreshed ? el('p', {}, `New practice questions or a better place in the lists for ${refreshed} entries you already have.`) : '',
+    movedList('Tidied up', tidied, tickRow),
     duplicates.length ? el('fieldset', {}, el('legend', {}, `Possible duplicates (${duplicates.length})`),
       duplicates.map((line) => el('p', {}, line)), el('p', { class: 'muted' }, 'Import them, then delete the one you do not need on the Words tab.')) : '',
-    sorted.length ? el('fieldset', {}, el('legend', {}, `Parked ideas sorted (${sorted.length})`),
-      sorted.map(({ text, into }) => el('p', {}, `${text} → ${into.join(', ')}`))) : '',
+    movedList('Parked ideas sorted', sorted, tickRow),
     corrected.length ? el('fieldset', {}, el('legend', {}, `Corrected by Claude (${corrected.length})`), corrected.map(reviewRow)) : '',
     plain.length ? el('fieldset', {}, el('legend', {}, `Completed (${plain.length})`), plain.map(reviewRow)) : '',
-    completed.length ? el('p', { class: 'muted' }, 'Untick anything you do not agree with. It stays waiting.') : '',
+    completed.length || tidied.length ? el('p', { class: 'muted' }, 'Untick anything you do not agree with. It stays as it is now, together with what was moved along with it.') : '',
     el('div', { class: 'row' },
       el('button', { onclick: guard('Going back', () => renderData(screen)) }, 'Cancel'),
       el('button', { class: 'primary', onclick: importNow }, 'Import')),
@@ -86,11 +93,14 @@ export async function renderData(screen) {
     onchange: guard('Reading the file', async (event) => {
       const [chosen] = event.target.files;
       event.target.value = '';
-      if (chosen) renderReview(screen, chosen.name, readDatabaseFile(await chosen.text()), await loadDatabase());
+      if (!chosen) return;
+      const local = await loadDatabase();
+      const { incoming, problems } = await readFile(await chosen.text(), local.entries);
+      renderReview(screen, chosen.name, incoming, local, problems);
     }) });
 
   const updateBox = await phoneUpdateBox(live, async (incoming, problems) =>
-    renderReview(screen, 'Claude’s answer', incoming, await loadDatabase(), problems));
+    renderReview(screen, 'Claude’s answer', incoming, await loadDatabase(), problems), () => file.click());
 
   screen.replaceChildren(
     el('h1', {}, 'Update & backup'),
@@ -111,6 +121,7 @@ export async function renderData(screen) {
       el('li', {}, 'Copy it to database\\inbox in the project folder on the PC.'),
       el('li', {}, 'Open a Claude chat there and say “nihongo update”.'),
       el('li', {}, 'Copy the new file from database\\outbox to this device and tap Import.'))),
+    el('p', {}, el('a', { href: 'guide.html' }, 'How to use this app')),
     el('p', { class: 'muted' }, 'Import adds to what you have. Words added in the meantime are kept.'),
   );
 }

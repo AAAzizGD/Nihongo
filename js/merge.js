@@ -1,6 +1,6 @@
 // Merging two copies of the database. tools/database_rules.py has the same rules for the PC side;
 // both are tested against tests/merge-cases.json, so change them together.
-import { currentCompletion, currentInput, findCorrections, grammarView, textVersion, wordView } from './entries.js';
+import { currentCompletion, currentInput, findCorrections, findLive, grammarView, isWaiting, textVersion, wordView } from './entries.js';
 
 export const FORMAT = 'nihongo-database';
 export const VERSION = 1;
@@ -14,6 +14,8 @@ function mergeByKey(first, second, key, mergeTwo) {
   return [...merged.values()];
 }
 
+const withoutRemoval = ({ replacedBy, ...entry }) => ({ ...entry, deletedAt: null });
+
 /** Newest edit wins for each field, and a completion for the current text beats a newer one for old text. */
 export function mergeEntry(first, second) {
   const edits = { ...first.edits };
@@ -22,7 +24,11 @@ export function mergeEntry(first, second) {
   }
   // Deleted on either device means deleted.
   const deletedAt = [first.deletedAt, second.deletedAt].filter(Boolean).sort().at(-1) ?? null;
-  const merged = { ...first, edits, deletedAt };
+  let merged = { ...first, edits, deletedAt };
+  const replacedBy = first.replacedBy ?? second.replacedBy;
+  if (replacedBy) merged.replacedBy = replacedBy;
+  // Tidying up was based on the old text, so an edit made since then wins.
+  if (replacedBy && Object.values(edits).some(({ at }) => at > deletedAt)) merged = withoutRemoval(merged);
 
   const version = textVersion(merged);
   const rank = ({ completion }) => (completion ? `${completion.basedOn === version ? 1 : 0}${completion.completedAt}` : '');
@@ -30,9 +36,20 @@ export function mergeEntry(first, second) {
   return merged;
 }
 
+/** One device can remove a duplicate while the other deletes the copy that was kept. Then the removed one comes back. */
+function restoreLost(entries, sources) {
+  const wasLive = new Set(sources.filter(({ deletedAt }) => !deletedAt).map(({ id }) => id));
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  for (const { id, replacedBy } of entries) {
+    if (replacedBy && wasLive.has(id) && !findLive(byId, id).length) byId.set(id, withoutRemoval(byId.get(id)));
+  }
+  return [...byId.values()];
+}
+
 export function mergeDatabases(first, second) {
+  const entries = mergeByKey(first.entries, second.entries, 'id', mergeEntry);
   return {
-    entries: mergeByKey(first.entries, second.entries, 'id', mergeEntry),
+    entries: restoreLost(entries, [...first.entries, ...second.entries]),
     stats: mergeByKey(first.stats, second.stats, 'key', (a, b) => (b.lastSeen > a.lastSeen ? b : a)),
   };
 }
@@ -57,6 +74,7 @@ function isValidCompletion(kind, completion) {
   if (completion === null) return true;
   const hasTexts = (fields) => fields.every((field) => isText(completion?.[field]));
   if (!hasTexts(['basedOn', 'completedAt', 'correctionNote'])) return false;
+  if (completion.order !== undefined && !Number.isInteger(completion.order)) return false;
   if (kind === 'parked') return isTextList(completion.sortedInto);
   if (kind === 'grammar') {
     return hasTexts(['title', 'topic', 'explanation'])
@@ -72,6 +90,7 @@ function isValidCompletion(kind, completion) {
 export function isValidEntry(entry) {
   if (!entry || !isText(entry.id) || !['word', 'grammar', 'parked'].includes(entry.kind) || !isText(entry.createdAt)) return false;
   if (entry.deletedAt !== null && !isText(entry.deletedAt)) return false;
+  if (entry.replacedBy !== undefined && !isTextList(entry.replacedBy)) return false;
   const typesByField = entry.kind === 'word'
     ? { text: 'string', isLoanword: 'boolean', meaning: 'string', note: 'string' } : { text: 'string' };
   const userIsValid = Object.entries(typesByField).every(([field, type]) => typeof entry.user?.[field] === type);
@@ -101,10 +120,10 @@ export function makeDatabaseFile(database, now) {
   return JSON.stringify({ format: FORMAT, version: VERSION, exportedAt: now, ...database }, null, 1);
 }
 
-/** True if a later update only added practice questions, so there is nothing to review. */
-function hasOnlyNewPractice(before, after) {
+/** True if an update only changed the practice questions or the place in the lists, so there is nothing to review. */
+function isOnlyRefreshed(before, after) {
   if (!before) return false;
-  const rest = ({ practice, completedAt, ...fields }) => fields;
+  const rest = ({ practice, completedAt, category, topic, order, ...fields }) => fields;
   const [first, second] = [rest(before), rest(after)];
   return Object.keys({ ...first, ...second }).every((field) => JSON.stringify(first[field]) === JSON.stringify(second[field]));
 }
@@ -121,12 +140,12 @@ export function describeImport(local, incoming) {
     return done && done.completedAt !== localById.get(entry.id)?.completion?.completedAt;
   });
   const reviewable = updated.filter(({ kind }) => kind !== 'parked');
-  const completed = reviewable.filter(({ id, completion }) => !hasOnlyNewPractice(localById.get(id)?.completion, completion));
-  const nameOf = (entry) => (entry.kind === 'word' ? wordView(entry).kana : grammarView(entry).title);
-  const sorted = updated.filter(({ kind }) => kind === 'parked').map((entry) => ({
-    text: currentInput(entry).text,
-    into: live.filter(({ id }) => entry.completion.sortedInto.includes(id)).map(nameOf),
-  }));
+  const completed = reviewable.filter(({ id, completion }) => !isOnlyRefreshed(localById.get(id)?.completion, completion));
+  const mergedById = new Map(merged.entries.map((entry) => [entry.id, entry]));
+  const nameOf = (entry) => ({ word: () => wordView(entry).kana, grammar: () => grammarView(entry).title, parked: () => currentInput(entry).text })[entry.kind]();
+  const wentTo = (entry) => ({ id: entry.id, text: currentInput(entry).text, into: findLive(mergedById, entry.id).map(nameOf) });
+  const removed = merged.entries.filter((entry) => entry.deletedAt && localById.has(entry.id) && !localById.get(entry.id).deletedAt);
+  const sorted = updated.filter(({ kind }) => kind === 'parked').map(wentTo);
   // The same sound can be another word (今 and 居間), so this is only pointed out.
   const duplicates = completed.filter(({ kind }) => kind === 'word').flatMap((entry) => live
     .filter((other) => other.kind === 'word' && other.id !== entry.id && wordView(other).kana === wordView(entry).kana)
@@ -135,21 +154,43 @@ export function describeImport(local, incoming) {
     .some(([field, { at }]) => at !== localById.get(entry.id).edits[field]?.at);
   return {
     sorted,
+    tidied: removed.filter(({ replacedBy }) => replacedBy).map(wentTo),
     duplicates,
-    newPractice: reviewable.length - completed.length,
+    refreshed: reviewable.length - completed.length,
     completed: completed.map((entry) => ({ entry, corrections: findCorrections(entry, entry.completion) })),
     added: live.length - known.length,
     edited: known.filter(isEdited).length,
-    deleted: merged.entries.filter((entry) => entry.deletedAt && localById.has(entry.id) && !localById.get(entry.id).deletedAt).length,
+    deleted: removed.filter(({ replacedBy }) => !replacedBy).length,
   };
 }
 
-/** The merged database, leaving out Claude's version for entries the user rejected (they stay waiting). */
+/**
+ * The merged database without what the user rejected: those entries stay as they are on this device.
+ * What was moved, sorted or merged together is kept or rejected together, so nothing is lost or doubled.
+ */
 export function applyImport(local, incoming, rejectedIds) {
   const localById = new Map(local.entries.map((entry) => [entry.id, entry]));
   const merged = mergeDatabases(local, incoming);
-  const entries = merged.entries.map((entry) => (rejectedIds.has(entry.id)
-    ? { ...entry, completion: localById.get(entry.id)?.completion ?? null }
-    : entry));
+  const moves = merged.entries.filter((entry) => {
+    const before = localById.get(entry.id);
+    return before && !before.deletedAt && (entry.deletedAt ? entry.replacedBy : entry.kind === 'parked' && isWaiting(before) && !isWaiting(entry));
+  }).map((entry) => ({ id: entry.id, targets: entry.replacedBy ?? entry.completion.sortedInto }));
+
+  const rejected = new Set(rejectedIds);
+  const dropped = new Set();
+  for (let before = -1; before !== rejected.size;) {
+    before = rejected.size;
+    for (const { id, targets } of moves) {
+      if (targets.some((target) => rejected.has(target))) rejected.add(id);
+      if (!rejected.has(id)) continue;
+      for (const target of targets.filter((next) => !localById.has(next))) { rejected.add(target); dropped.add(target); }
+    }
+  }
+
+  const undo = ({ replacedBy, ...entry }) => {
+    const before = localById.get(entry.id);
+    return { ...entry, deletedAt: before ? before.deletedAt : entry.deletedAt, completion: before?.completion ?? null };
+  };
+  const entries = merged.entries.filter(({ id }) => !dropped.has(id)).map((entry) => (rejected.has(entry.id) ? undo(entry) : entry));
   return { ...merged, entries };
 }

@@ -17,6 +17,7 @@ export function practiceQuestions(entries, kinds) {
     return (view.done?.practice ?? []).map((item, index) => ({
       ...item,
       noteId: entry.id,
+      topic: view.category,
       title,
       romaji: item.answer === view.done.kana ? view.done.romaji : SPOKEN[item.answer] ?? '',
       // By place, not by sentence: something answered wrong comes back sooner in its next, different sentence.

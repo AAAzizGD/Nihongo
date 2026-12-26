@@ -20,6 +20,13 @@ export const ja = (text, props = {}) => el('span', { lang: 'ja', ...props }, tex
 export const field = (label, control) => el('label', { class: 'field' }, el('span', {}, label), control);
 export const tick = (label, input) => el('label', { class: 'tick' }, input, el('span', {}, label));
 
+/** `content` is text or a File. */
+export function downloadFile(name, content) {
+  const url = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type: 'application/json' }));
+  el('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 let messageTimer = 0;
 export function showMessage(text) {
   document.getElementById('message')?.remove();

@@ -20,6 +20,7 @@ main { flex: 1; width: 100%; max-width: 40rem; margin: 0 auto; padding: max(1rem
 h1 { font-size: 1.4rem; margin: 0 0 .75rem; }
 h2 { font-size: 1.05rem; margin: 1.25rem 0 .4rem; }
 p { margin: .4rem 0; }
+a { color: var(--main); }
 .muted { color: var(--muted); font-size: .9rem; }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
@@ -91,8 +92,10 @@ button.choice { width: 100%; margin-bottom: .45rem; font-size: 1.2rem; }
 .tile { font-size: 1.15rem; padding: .4rem .8rem; }
 .tile-line { display: flex; flex-wrap: wrap; gap: .4rem; min-height: 3.6rem; padding: .3rem; margin-bottom: .8rem; border-bottom: 2px solid var(--line); }
 .kanji-large { font-size: 5.5rem; line-height: 1.2; text-align: center; }
-.kanji-set { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .3rem .9rem .8rem; margin-bottom: .5rem; }
-.kanji-set summary .tag { margin-left: .6rem; }
+.kanji-set, .group { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .3rem .9rem .8rem; margin-bottom: .5rem; }
+.kanji-set summary .tag, .group summary .tag { margin-left: .6rem; }
+.group > summary { font-weight: 600; }
+.group .list .tag:not(.waiting) { display: none; }
 .kanji-set > button { width: 100%; }
 .kanji-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; margin: .4rem 0 .8rem; }
 .kanji-grid button { font-size: 1.7rem; padding: .2rem; min-height: 3.4rem; }

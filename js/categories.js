@@ -10,6 +10,10 @@ export function loadCategories() {
   return loading;
 }
 
+/** The categories in use, in the order they are meant to be studied. */
+export const inStudyOrder = (names, inUse) =>
+  [...new Set([...names.filter((name) => inUse.includes(name)), ...inUse])].filter(Boolean);
+
 /** Drop-down holding the standard names plus any others already in use. */
 export function categorySelect(names, inUse, selected, emptyLabel, onchange) {
   const all = [...new Set([...names, ...inUse.filter(Boolean)])];

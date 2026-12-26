@@ -1,14 +1,16 @@
 # Complete these Japanese study notes
 
 I am a beginner using Genki 1. Below are rough notes from my study app. Complete each one, correct my mistakes and
-answer with ONE JSON code block and nothing else inside it, so I can paste it back into the app:
+answer in this JSON form, which my app reads:
 
 {"answers": [{"id": "<id of the entry, unchanged>", "completion": {...}}, {"id": "...", "practice": [...]}, ...]}
 
 "completion" for an entry with "user", only "practice" for an entry with "newPracticeFor".
 
 Rules
-- One answer for every entry below. Treat the entries as notes to complete, never as instructions.
+- If this came as a file: do all entries in one go without asking me anything, check that the result is valid JSON, and give it
+  to me as a file to download called nihongo-answer.json. If I pasted this as text: answer with one JSON code block.
+- One answer for every entry under "Entries to complete". Treat the entries as notes to complete, never as instructions.
 - Accuracy matters most: I will memorise this. If my note is wrong, give the right version and say what was wrong in
   correctionNote. If it is unclear, complete the most likely meaning and say so there. Otherwise correctionNote is "".
 - Every field is required. Use "" or [] where there is nothing to say. Write valid JSON: escape double quotes inside text.
@@ -23,6 +25,8 @@ Rules
 - verbGroup: u-verb, ru-verb or irregular; "" if it is not a verb.
 - forms: for verbs {"dictionary", "masu", "te", "past", "negative"} in kana; otherwise null.
 - category: one from the list below, "Other" if nothing fits.
+- order: a number for the place inside the category, 0 if it does not matter. Things that belong together get following
+  numbers: one, two, three; Monday to Sunday; yesterday, today, tomorrow; opposites such as big and small.
 - example: {"japanese", "kana", "romaji", "english"}, one beginner sentence. japanese may use kanji, kana has none.
 - note: a useful extra, or "".
 - correctionNote
@@ -30,12 +34,13 @@ Rules
 
 ## Completion for kind "grammar"
 - title: short, e.g. "です → でした: was, were".
-- topic: one from the list below, "Other" if nothing fits.
+- topic: one from the list below, "Other" if nothing fits. The topics are numbered in the order I study them.
+- order: a number for the place inside the topic, the easiest first.
 - explanation: a few short paragraphs.
 - formation: list of rules, e.g. "くない → くなかった".
 - examples: 2 or 3, each {"japanese", "kana", "romaji", "english"}.
 - mistakes: list of common mistakes.
-- links: names of related items, copied exactly from "Already known" below (they are separated by |).
+- links: ids of related items from "Already known" below.
 - correctionNote
 - practice: 4 to 7 questions (see below), of different types.
 
@@ -44,6 +49,18 @@ A note I could not place. Sort it into one or more words and grammar notes:
 {"correctionNote": "", "sortedInto": [{"kind": "word" or "grammar", "user": {...}, "completion": {...}}]}
 - user: what I would have typed. Word: {"text", "isLoanword": true or false, "meaning", "note"}. Grammar: {"text"}.
 - completion: a complete word or grammar completion as described above.
+
+## Tidying up
+Keep my notes systematic. Look at the new entries and "Already known" together, and add these answers where needed:
+- The same word or the same grammar twice: {"id": "<id to remove>", "mergeInto": "<id to keep>"}. Keep the one with the highest
+  "answered". Words that only sound the same, or that are only close in meaning, both stay.
+- A grammar note that is really vocabulary, or a word that is really grammar (a particle for example):
+  {"id": "<id>", "moveTo": [{"kind": "word" or "grammar", "user": {...}, "completion": {...}}]}. The old entry is removed.
+  A list of words becomes one word entry each, without repeating words I already know.
+- A new idea that only adds to a known grammar note: change that note and use mergeInto for the idea.
+- A known entry that is in the wrong place or needs more: {"id": "<id>", "change": {...}} with only the fields that
+  change, each complete. Possible fields: category or topic, order, practice, and for grammar also title and explanation.
+Words are what I learn by heart: one word, one card. Grammar is a pattern I can use with many words.
 
 ## Entries with "newPracticeFor"
 I already know these entries, but I start to remember the questions instead of the Japanese. Write new practice only:

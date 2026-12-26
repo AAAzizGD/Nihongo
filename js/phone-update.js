@@ -1,13 +1,15 @@
 // "nihongo update" without the PC: the text to paste into a Claude chat, and reading Claude's answer. No screen code.
-import { completionProblems, practiceListProblems } from './completion-rules.js';
+import { completionProblems } from './completion-rules.js';
 import { isValidEntry } from './merge.js';
-import { currentCompletion, currentInput, grammarView, isWaiting, needsNewPractice, newGrammar, newWord, textVersion, wordView } from './entries.js';
+import { currentCompletion, currentInput, findLive, grammarView, isWaiting, needsNewPractice, newGrammar, newWord, textVersion, wordView } from './entries.js';
 
-// One answer must stay short enough for a chat. A grammar note takes about three times the text of a word.
+// A pasted answer must stay short enough for a chat. An answer in a file has no such limit. A grammar note takes about three times the text of a word.
 const BATCH_SIZE = 20;
 const SIZES = { word: 1, grammar: 3, parked: 3 };
 const PRACTICE_SIZES = { word: 0.5, grammar: 2 };
 const OTHER_CATEGORY = 'Other';
+// Claude does not get to see the other fields of a completed entry, so it must not replace them.
+const CHANGEABLE = ['category', 'topic', 'order', 'title', 'explanation', 'practice'];
 
 /** Claude has to repeat the id, so it is kept short. The second half changes when the user edits the text. */
 const shortId = (entry) => `${entry.id.slice(0, 8)}-${Date.parse(textVersion(entry)).toString(36)}`;
@@ -41,52 +43,101 @@ function describeWork(entry) {
   };
 }
 
-/** Name -> id of everything already completed, a word as "いま = living room". Claude builds sentences with them and links to them. */
-function knownNames(entries) {
-  return new Map(entries.filter((entry) => !entry.deletedAt && entry.kind !== 'parked' && currentCompletion(entry))
-    .map((entry) => [entry.kind === 'word' ? `${wordView(entry).kana} = ${wordView(entry).meaning.split(',')[0]}` : grammarView(entry).title, entry.id]));
+function timesAnswered(stats) {
+  const counts = new Map();
+  for (const { key, right, wrong } of stats) for (const part of key.split(':')) counts.set(part, (counts.get(part) ?? 0) + right + wrong);
+  return counts;
 }
 
-export function makeRequest(instructions, categories, batch, entries) {
-  const names = [...knownNames(entries).keys()];
+/** One line for each completed entry, so Claude can use the words, link to them and tidy up. */
+function describeKnown(entry, counts) {
+  const view = entry.kind === 'word' ? wordView(entry) : grammarView(entry);
+  const content = entry.kind === 'word' ? `${view.kana} ${view.kanji} = ${view.meaning}` : `${view.title}: ${view.done.explanation.replace(/\s+/g, ' ')}`;
+  return [shortId(entry), entry.kind, content, view.category, `order ${view.order}`, `answered ${counts.get(entry.id) ?? 0}`].join(' | ');
+}
+
+/** `work` is what this request asks for: everything for a file, or a part for copying. */
+export function makeRequest(instructions, categories, work, entries, stats) {
+  const counts = timesAnswered(stats);
+  const known = entries.filter((entry) => !entry.deletedAt && entry.kind !== 'parked' && currentCompletion(entry));
   return [
     instructions.trim(),
-    `## Categories for words\n${categories.word.join(', ')}`,
-    `## Topics for grammar\n${categories.grammar.join(', ')}`,
-    `## Already known\n${names.join(' | ') || 'nothing yet'}`,
-    `## Entries to complete\n${JSON.stringify(batch.map(describeWork), null, 1)}`,
+    `## Categories for words\n${categories.word.join(' | ')}`,
+    `## Topics for grammar\n${categories.grammar.join(' | ')}`,
+    `## Already known\n${known.map((entry) => describeKnown(entry, counts)).join('\n') || 'nothing yet'}`,
+    `## Entries to complete\n${JSON.stringify(work.map(describeWork), null, 1)}`,
   ].join('\n\n');
 }
 
-const findLink = (names, link) => names.get(link) ?? [...names].find(([name]) => name.split(' = ')[0] === link)?.[1];
+/** Claude may answer one entry twice, for example with new practice and with a change. Id -> one answer with everything in it. */
+function combineAnswers(items) {
+  const combined = new Map();
+  for (const item of items) {
+    const { change, ...before } = combined.get(item?.id) ?? {};
+    const { practice, ...rest } = item?.change || item?.practice ? item : { ...item, ...practiceOnly(item) };
+    combined.set(item?.id, { ...before, ...rest, change: { ...change, ...rest.change, ...(practice && { practice }) } });
+  }
+  return [...combined.values()];
+}
+
+/** Practice for a completed entry is sometimes written as a completion with nothing else in it. */
+const practiceOnly = (item) => (Object.keys(item?.completion ?? {}).join() === 'practice' ? { practice: item.completion.practice } : {});
 
 function parseAnswer(text) {
   // Copying the whole message brings text around the code block with it.
   const json = text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1);
   let answer;
   try { answer = JSON.parse(json); } catch {
-    throw new Error('The answer is not complete or not readable. Copy the whole code block, or ask Claude to send it again. Nothing was changed.');
+    throw new Error('The answer is not complete or not readable. Ask Claude to send it again. Nothing was changed.');
   }
-  if (!Array.isArray(answer?.answers)) throw new Error('This is not an answer to “Copy for Claude”. Nothing was changed.');
+  if (!Array.isArray(answer?.answers)) throw new Error('This is not an answer from Claude for this app. Nothing was changed.');
   return answer.answers;
 }
 
-function complete(entry, completion, basedOn, now, names, categories) {
-  const field = entry.kind === 'word' ? 'category' : 'topic';
-  const fixed = { ...completion, completedAt: now, basedOn };
-  fixed[field] = categories[entry.kind].includes(completion[field]) ? completion[field] : OTHER_CATEGORY;
-  if (entry.kind === 'grammar') fixed.links = completion.links.map((link) => findLink(names, link)).filter(Boolean);
-  return { ...entry, completion: fixed };
+/** Puts unknown categories in Other and turns short ids into full ones. `context` is { now, categories, find }. */
+function fixFields(kind, fields, { categories, find }) {
+  const place = kind === 'word' ? 'category' : 'topic';
+  const fixed = { ...fields };
+  if (place in fields && !categories[kind].includes(fields[place])) fixed[place] = OTHER_CATEGORY;
+  if (kind === 'grammar' && fields.links) fixed.links = fields.links.map((link) => find(link)?.id).filter(Boolean);
+  return fixed;
 }
 
-/** The parked idea, marked as sorted, followed by the new entries made from it. */
-function sortParked(idea, completion, basedOn, now, names, categories) {
-  const parts = completion.sortedInto.map(({ kind, user, completion: part }) => {
-    const entry = kind === 'word' ? newWord(user, idea.createdAt) : newGrammar(user, idea.createdAt);
-    return complete(entry, part, textVersion(entry), now, names, categories);
-  });
-  const { correctionNote } = completion;
-  return [{ ...idea, completion: { correctionNote, sortedInto: parts.map(({ id }) => id), completedAt: now, basedOn } }, ...parts];
+const complete = (entry, completion, context) => ({ ...entry, completion:
+  { ...entry.completion, ...fixFields(entry.kind, completion, context), completedAt: context.now, basedOn: textVersion(entry) } });
+
+const makeEntries = (parts, createdAt, context) => parts.map(({ kind, user, completion }) =>
+  complete(kind === 'word' ? newWord(user, createdAt) : newGrammar(user, createdAt), completion, context));
+
+const idsOf = (entries) => entries.map(({ id }) => id);
+
+/** What one answer does to its entry: { wrong: [problems] } or { result: [the entry, ...new entries] }. */
+function applyAnswer(entry, item, context) {
+  const { now, find } = context;
+  if (item.mergeInto) {
+    const target = find(item.mergeInto);
+    return !target || target === entry ? { wrong: ['the entry it should join is not on this device'] }
+      : { result: [{ ...entry, deletedAt: now, replacedBy: [target.id] }] };
+  }
+  if (item.moveTo) {
+    const wrong = completionProblems('parked', { correctionNote: '', sortedInto: item.moveTo });
+    if (wrong.length) return { wrong };
+    const parts = makeEntries(item.moveTo, entry.createdAt, context);
+    return { result: [{ ...entry, deletedAt: now, replacedBy: idsOf(parts) }, ...parts] };
+  }
+  if (!isWaiting(entry)) {
+    const { change } = item;
+    if (!Object.keys(change).length || entry.kind === 'parked') return { wrong: ['it is already completed'] };
+    const hidden = Object.keys(change).filter((field) => !CHANGEABLE.includes(field));
+    const wrong = hidden.length ? [`${hidden.join(', ')} cannot be changed here`] : completionProblems(entry.kind, { ...entry.completion, ...change });
+    return wrong.length ? { wrong } : { result: [complete(entry, change, context)] };
+  }
+  const wrong = completionProblems(entry.kind, item.completion);
+  if (wrong.length) return { wrong };
+  if (entry.kind !== 'parked') return { result: [complete(entry, item.completion, context)] };
+  const { correctionNote, sortedInto } = item.completion;
+  const parts = makeEntries(sortedInto, entry.createdAt, context);
+  return { result: [{ ...entry, completion: { correctionNote, sortedInto: idsOf(parts), completedAt: now, basedOn: textVersion(entry) } }, ...parts] };
 }
 
 /**
@@ -94,34 +145,33 @@ function sortParked(idea, completion, basedOn, now, names, categories) {
  * Returns `incoming`, which can be imported like a database file, and `problems`: lines about answers that were left out.
  */
 export function readAnswer(text, entries, categories, now) {
-  const names = knownNames(entries);
+  const find = (id) => {
+    const found = entries.filter((entry) => !entry.deletedAt && entry.id.slice(0, 8) === String(id).slice(0, 8));
+    return found.length === 1 ? found[0] : undefined;
+  };
   const problems = [];
-  const completed = new Map();
-
-  for (const item of parseAnswer(text)) {
-    const found = entries.filter((entry) => !entry.deletedAt && entry.id.slice(0, 8) === String(item?.id).slice(0, 8));
-    if (found.length !== 1) { problems.push(`${item?.id}: no such entry on this device`); continue; }
-    const [entry] = found;
+  const results = new Map();
+  const failed = new Set();
+  for (const item of combineAnswers(parseAnswer(text))) {
+    const entry = find(item?.id);
+    if (!entry) { problems.push(`${item?.id}: no such entry on this device`); continue; }
     const label = currentInput(entry).text.split('\n')[0];
-    if (shortId(entry) !== item.id) { problems.push(`${label}: you changed it after copying, so it was left as it is`); continue; }
-    if (!isWaiting(entry)) {
-      const hasOnlyPractice = Object.keys(item.completion ?? {}).join() === 'practice';
-      const practice = item.practice ?? (hasOnlyPractice ? item.completion.practice : null);
-      const wrong = practice ? practiceListProblems(entry.kind, practice) : ['it is already completed'];
-      if (wrong.length) problems.push(`${label}: not changed, because ${wrong.join('; ')}`);
-      else completed.set(entry.id, [{ ...entry, completion: { ...entry.completion, practice, completedAt: now } }]);
-      continue;
-    }
-
-    const wrong = completionProblems(entry.kind, item.completion);
-    if (wrong.length) { problems.push(`${label}: stays waiting, because ${wrong.join('; ')}`); continue; }
-    const version = textVersion(entry);
-    const result = entry.kind === 'parked'
-      ? sortParked(entry, item.completion, version, now, names, categories)
-      : [complete(entry, item.completion, version, now, names, categories)];
+    if (shortId(entry) !== item.id) { problems.push(`${label}: you changed it after sending, so it was left as it is`); continue; }
+    const { wrong, result } = applyAnswer(entry, item, { now, categories, find });
     // Anything the import would refuse would also spoil every later backup.
-    if (result.every(isValidEntry)) completed.set(entry.id, result);
-    else problems.push(`${label}: stays waiting, because the answer has the wrong form`);
+    const reasons = wrong ?? (result.every(isValidEntry) ? [] : ['the answer has the wrong form']);
+    if (!reasons.length) { results.set(entry.id, result); continue; }
+    failed.add(entry.id);
+    problems.push(`${label}: not changed, because ${reasons.join('; ')}`);
   }
-  return { incoming: { entries: [...completed.values()].flat(), stats: [] }, problems };
+
+  // Removing something is only safe if it is really covered: not by an entry whose own answer failed, and not in a circle.
+  const byId = new Map([...entries, ...[...results.values()].flat()].map((entry) => [entry.id, entry]));
+  for (const [id, [entry]] of results) {
+    if (!entry.deletedAt || (findLive(byId, id).length && !entry.replacedBy.some((next) => failed.has(next)))) continue;
+    results.delete(id);
+    byId.set(id, find(id));
+    problems.push(`${currentInput(entry).text.split('\n')[0]}: kept, because nothing else covers it yet`);
+  }
+  return { incoming: { entries: [...results.values()].flat(), stats: [] }, problems };
 }

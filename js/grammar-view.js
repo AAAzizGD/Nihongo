@@ -1,15 +1,15 @@
 // Grammar tab: rough notes in, full explanations out after an update.
 import { categorySelect, loadCategories } from './categories.js';
 import { el, field, openDialog, showMessage } from './dom.js';
-import { currentInput, deleteEntry, editEntry, editableFields, grammarView, newGrammar, wordView } from './entries.js';
+import { currentInput, deleteEntry, editEntry, editableFields, findLive, grammarView, newGrammar, wordView } from './entries.js';
 import { exampleBox, makeEntryList } from './entry-list.js';
 import { guard, guardSubmit } from './errors.js';
 import { parkButton } from './parked-view.js';
 import { loadEntries, requestSafeStorage, saveEntry } from './store.js';
 
 const describeNote = (entry) => {
-  const { title, category, done } = grammarView(entry);
-  return { title, subtitle: done ? done.explanation.slice(0, 70) : '', category };
+  const { title, category, order, done } = grammarView(entry);
+  return { title, subtitle: done ? done.explanation.slice(0, 70) : '', category, order };
 };
 
 function openNoteForm(heading, values, extraField, save, onSaved) {
@@ -37,6 +37,7 @@ function textList(heading, lines) {
 export async function renderGrammar(screen) {
   const [allEntries, categories] = await Promise.all([loadEntries(), loadCategories()]);
   const entries = allEntries.filter((entry) => !entry.deletedAt);
+  const byId = new Map(allEntries.map((entry) => [entry.id, entry]));
   const notes = entries.filter((entry) => entry.kind === 'grammar');
   const reload = () => renderGrammar(screen);
 
@@ -52,13 +53,14 @@ export async function renderGrammar(screen) {
     }, reload);
   }
 
-  function linkButton(id, close) {
-    const linked = entries.find((entry) => entry.id === id);
-    if (!linked) return '';
+  function linkButton(linked, close) {
     if (linked.kind === 'grammar') return el('button', { onclick: () => { close(); openNote(linked); } }, grammarView(linked).title);
     const word = wordView(linked);
     return el('p', {}, `${word.kanji || word.kana} – ${word.meaning}`);
   }
+
+  // Several links can lead to the same entry after tidying up.
+  const linkedEntries = (ids) => [...new Set(ids.flatMap((id) => findLive(byId, id)))].filter(({ kind }) => kind !== 'parked');
 
   function openNote(entry) {
     const { title, category, done } = grammarView(entry);
@@ -70,7 +72,7 @@ export async function renderGrammar(screen) {
       ...[textList('How to form it', done?.formation)].flat(),
       ...(done?.examples?.length ? [el('h2', {}, 'Examples'), ...done.examples.map(exampleBox)] : []),
       ...[textList('Common mistakes', done?.mistakes)].flat(),
-      ...(done?.links?.length ? [el('h2', {}, 'Related'), ...done.links.map((id) => linkButton(id, close))] : []),
+      ...(done?.links?.length ? [el('h2', {}, 'Related'), ...linkedEntries(done.links).map((linked) => linkButton(linked, close))] : []),
       el('h2', {}, 'My note'),
       el('p', { class: 'pre' }, currentInput(entry).text),
       el('div', { class: 'row' },

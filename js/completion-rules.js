@@ -53,6 +53,8 @@ export function practiceListProblems(kind, practice) {
 
 const exampleProblems = (example) => emptyTexts(example, ['japanese', 'kana', 'romaji', 'english']).map((problem) => `example: ${problem}`);
 
+const orderProblems = ({ order }) => (order === undefined || Number.isInteger(order) ? [] : ["'order' must be a whole number"]);
+
 function wordProblems(word) {
   const problems = [...missingTexts(word, ['kanji', 'verbGroup', 'note', 'correctionNote']),
     ...emptyTexts(word, ['romaji', 'meaning', 'wordType', 'category'])];
@@ -61,7 +63,7 @@ function wordProblems(word) {
     if (!VERB_GROUPS.includes(word.verbGroup)) problems.push('a verb needs a verbGroup');
     if (emptyTexts(word.forms, VERB_FORMS).length || !Object.values(word.forms).every(isText)) problems.push('a verb needs all its forms');
   } else if (word.forms !== null) problems.push("'forms' must be null for anything that is not a verb");
-  return [...problems, ...exampleProblems(word.example), ...practiceListProblems('word', word.practice)];
+  return [...problems, ...orderProblems(word), ...exampleProblems(word.example), ...practiceListProblems('word', word.practice)];
 }
 
 function grammarProblems(note) {
@@ -71,7 +73,7 @@ function grammarProblems(note) {
   }
   if (!Array.isArray(note.examples) || note.examples.length < 2) problems.push('needs at least 2 examples');
   else problems.push(...note.examples.flatMap(exampleProblems));
-  return [...problems, ...practiceListProblems('grammar', note.practice)];
+  return [...problems, ...orderProblems(note), ...practiceListProblems('grammar', note.practice)];
 }
 
 function parkedProblems(idea) {

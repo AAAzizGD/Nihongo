@@ -1,5 +1,6 @@
 // Word meaning quiz: settings and questions.
 import { typedAnswer } from './answer-controls.js';
+import { inStudyOrder, loadCategories } from './categories.js';
 import { openDeck, readSize, sizeSelect } from './deck.js';
 import { el, field, ja } from './dom.js';
 import { guard } from './errors.js';
@@ -32,10 +33,10 @@ async function startRound(screen, words, allWords, settings, leave) {
 }
 
 export async function renderWordQuiz(box, screen, leave) {
-  const [entries, saved] = await Promise.all([loadEntries(), loadMeta('wordQuizSettings', {})]);
+  const [entries, saved, names] = await Promise.all([loadEntries(), loadMeta('wordQuizSettings', {}), loadCategories()]);
   const settings = { direction: 'mix', size: '20', category: '', ...saved };
   const allWords = quizWords(entries);
-  const categories = [...new Set(allWords.map(({ category }) => category).filter(Boolean))].sort();
+  const categories = inStudyOrder(names.word, allWords.map(({ category }) => category));
   if (!categories.includes(settings.category)) settings.category = '';
   const chosenWords = () => allWords.filter(({ category }) => !settings.category || category === settings.category);
 

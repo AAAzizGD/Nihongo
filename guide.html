@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>How to use Nihongo Notes</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    main { max-width: 46rem; }
+    section { margin: 2.2rem 0; }
+    h2 { font-size: 1.2rem; }
+    .box { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .7rem .9rem; text-align: center; }
+    .box p { margin: .2rem 0; }
+    .ask { border: 2px solid var(--main); font-weight: 600; }
+    .start { background: var(--main); color: var(--on-main); border-color: var(--main); font-weight: 600; }
+    .arrow { text-align: center; color: var(--muted); font-size: .95rem; line-height: 1.3; padding: .35rem 0; }
+    .arrow::after { content: "↓"; display: block; font-size: 1.3rem; }
+    .branches { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; }
+    .branches .box { height: 100%; text-align: left; }
+    .branches > div { display: flex; flex-direction: column; }
+    .branches .box { flex: 1; }
+    .name { font-weight: 700; font-size: 1.1rem; }
+    .path { padding: 0; list-style: none; }
+    .path li { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .5rem .9rem; margin-bottom: .4rem; }
+    @media (max-width: 34rem) { .branches { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <p id="back"><a href="index.html">← Back to the app</a></p>
+  <h1>How to use Nihongo Notes</h1>
+  <p>Genki and LingoDeer teach you something new. This app helps you keep it.</p>
+
+  <section>
+    <h2>1. I learned something new. Where does it go?</h2>
+    <div class="box start">Something new from Genki or LingoDeer</div>
+    <div class="arrow">ask yourself</div>
+    <div class="box ask">Can I learn it by heart as one word, or is it a pattern I can use with many words?</div>
+    <div class="branches">
+      <div>
+        <div class="arrow">one word</div>
+        <div class="box"><p class="name">Words</p>
+          <p>One word, one card. Word and meaning is enough.</p>
+          <p class="muted"><span lang="ja">ねこ</span> = cat<br><span lang="ja">たべる</span> = to eat<br><span lang="ja">うえ</span> = on<br><span lang="ja">いくら</span> = how much</p></div>
+      </div>
+      <div>
+        <div class="arrow">a pattern</div>
+        <div class="box"><p class="name">Grammar</p>
+          <p>One pattern, one note. Rough is fine.</p>
+          <p class="muted"><span lang="ja">です → でした</span><br>particles: <span lang="ja">は, を, に, へ</span><br><span lang="ja">おもい → おもくない</span><br><span lang="ja">この</span> + noun</p></div>
+      </div>
+      <div>
+        <div class="arrow">not sure</div>
+        <div class="box"><p class="name">Park it</p>
+          <p>Write it as you think it. It gets sorted at the next update.</p>
+          <p class="muted">“<span lang="ja">で</span> after adjective?”<br>“kunai becomes kunakatta”</p></div>
+      </div>
+    </div>
+    <p class="muted">Don't worry about a wrong choice or a double. The update corrects, moves and removes them.</p>
+  </section>
+
+  <section>
+    <h2>2. The rhythm</h2>
+    <div class="box"><p class="name">Learn</p><p>One lesson in Genki or LingoDeer</p></div>
+    <div class="arrow">straight after</div>
+    <div class="box"><p class="name">Add</p><p>New words, patterns and questions. A few seconds each, no internet needed.</p></div>
+    <div class="arrow">every day, about 10 minutes, no internet needed</div>
+    <div class="box"><p class="name">Practise</p>
+      <p>1. Words → Flip cards: the cards due today, then some new ones</p>
+      <p>2. Quiz → Test: 10 sentences</p>
+      <p>3. Something you got wrong? Read its card or note again</p></div>
+    <div class="arrow">about once a week, with internet</div>
+    <div class="box"><p class="name">Update</p><p>Claude completes, corrects and tidies everything, and writes new sentences.</p></div>
+    <div class="arrow">then</div>
+    <div class="box">Back to the next lesson</div>
+  </section>
+
+  <section>
+    <h2>3. Study grammar step by step</h2>
+    <p>The Grammar tab follows this order. For each step: read the notes, then choose that step in Quiz → Grammar. Go on when most answers are right.</p>
+    <ol class="path">
+      <li>1. Basic sentence <span class="muted" lang="ja">は, の</span></li>
+      <li>2. This, that, here <span class="muted" lang="ja">これ, この, ここ</span></li>
+      <li>3. Describing things <span class="muted" lang="ja">おおきい, しずか な</span></li>
+      <li>4. Question words <span class="muted" lang="ja">なん, どんな</span></li>
+      <li>5. There is, and where <span class="muted" lang="ja">あります, います, に</span></li>
+      <li>6. Doing things <span class="muted" lang="ja">を, へ</span></li>
+      <li>7. Past <span class="muted" lang="ja">でした</span></li>
+      <li>8. Time and how long <span class="muted" lang="ja">〜かん</span></li>
+      <li>9. Joining sentences <span class="muted" lang="ja">〜くて, 〜で</span></li>
+      <li>10. Requests and permission, 11. Comparing <span class="muted">appear when you add notes about them</span></li>
+    </ol>
+    <p>Words are in groups too, with things that belong together next to each other: Monday to Sunday, big and small, yesterday and today.</p>
+  </section>
+
+  <section>
+    <h2>4. Flip cards: which button?</h2>
+    <p class="muted">You can change these days when you open Flip cards, under “When cards come back”.</p>
+    <div class="branches">
+      <div class="box"><p class="name">Hard</p><p>I did not know it. It comes back in this session and tomorrow.</p></div>
+      <div class="box"><p class="name">Medium</p><p>I had to think. It comes back tomorrow, then slowly later.</p></div>
+      <div class="box"><p class="name">Easy</p><p>I knew it at once. It comes back in 4 days, then much later.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>5. The weekly update</h2>
+    <div class="box ask">Is the PC next to you?</div>
+    <div class="branches" style="grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr))">
+      <div>
+        <div class="arrow">no, only the phone</div>
+        <div class="box"><p class="name">Phone</p>
+          <p>1. Update → Send everything to Claude</p><p>2. Wait for Claude's file and download it</p><p>3. Update → Open answer file</p></div>
+      </div>
+      <div>
+        <div class="arrow">yes</div>
+        <div class="box"><p class="name">PC</p>
+          <p>1. Update → Export</p><p>2. Copy the file to <code>database\inbox</code></p><p>3. Say “nihongo update” to Claude</p><p>4. Copy the file from <code>database\outbox</code> to the phone and tap Import</p></div>
+      </div>
+    </div>
+    <div class="arrow">both ways</div>
+    <div class="box">Read the corrections, then tap Import</div>
+    <p class="muted">Before a trip offshore: tap Export once, so you have a backup.</p>
+  </section>
+</main>
+<script>
+  // Opened as a file on the PC there is no app to go back to.
+  if (location.protocol === 'file:') document.getElementById('back').remove();
+</script>
+</body>
+</html>

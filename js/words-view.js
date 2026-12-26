@@ -9,9 +9,9 @@ import { parkButton } from './parked-view.js';
 import { loadEntries, requestSafeStorage, saveEntry } from './store.js';
 
 const describeWord = (entry) => {
-  const { kanji, kana, romaji, meaning, category } = wordView(entry);
+  const { kanji, kana, romaji, meaning, category, order } = wordView(entry);
   const reading = kanji && kana ? `${kana} · ` : '';
-  return { title: kanji || kana || romaji, subtitle: `${reading}${romaji || 'reading not known yet'} · ${meaning}`, category };
+  return { title: kanji || kana || romaji, subtitle: `${reading}${romaji || 'reading not known yet'} · ${meaning}`, category, order };
 };
 
 /** The word form, used for both adding and editing. */

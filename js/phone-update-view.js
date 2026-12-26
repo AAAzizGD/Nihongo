@@ -1,10 +1,10 @@
-// The "Update with Claude" part of the Update tab.
+// The "nihongo update on this device" part of the Update tab.
 import { loadCategories } from './categories.js';
-import { el, field, openDialog, showMessage } from './dom.js';
+import { downloadFile, el, field, openDialog, showMessage } from './dom.js';
 import { isWaiting } from './entries.js';
 import { guard, guardSubmit } from './errors.js';
 import { listWork, makeRequest, nextBatch, readAnswer } from './phone-update.js';
-import { loadEntries } from './store.js';
+import { loadEntries, loadStats } from './store.js';
 
 async function loadInstructions() {
   const response = await fetch('data/claude-instructions.txt');
@@ -36,29 +36,43 @@ function openPasteForm(review) {
   ]);
 }
 
-/** `review(incoming, problems)` shows the result before anything is saved. */
-export async function phoneUpdateBox(entries, review) {
+/** Hands the file to the Claude app through the phone's Share menu, or saves it where there is no such menu. */
+async function sendFile(text) {
+  const file = new File([text], 'nihongo-for-claude.txt', { type: 'text/plain' });
+  if (!navigator.canShare?.({ files: [file] })) {
+    downloadFile(file.name, file);
+    showMessage('Saved in Downloads. Attach it to a new Claude chat.');
+    return;
+  }
+  try { await navigator.share({ files: [file] }); } catch (error) {
+    // Closing the Share menu is not an error.
+    if (error.name !== 'AbortError') throw error;
+  }
+}
+
+/** `review(incoming, problems)` shows the result before anything is saved; `openFile()` lets the user pick the answer. */
+export async function phoneUpdateBox(entries, review, openFile) {
   const work = listWork(entries, new Date().toISOString());
   if (!work.length) return '';
-  const batch = nextBatch(work);
+  const part = nextBatch(work);
   const waiting = work.filter(isWaiting).length;
-  // Made beforehand: an iPad only allows copying straight after the tap.
-  const request = makeRequest(await loadInstructions(), await loadCategories(), batch, entries);
+  // Made beforehand: sharing and copying are only allowed straight after the tap.
+  const [instructions, categories, stats] = await Promise.all([loadInstructions(), loadCategories(), loadStats()]);
+  const requestFor = (chosen) => makeRequest(instructions, categories, chosen, entries, stats);
+  const [everything, onePart] = [requestFor(work), requestFor(part)];
 
-  const copy = guard('Copying', async () => {
-    await navigator.clipboard.writeText(request);
-    showMessage('Copied. Paste it into a new Claude chat.');
-  });
-
+  const steps = (...lines) => el('ol', {}, lines.map((line) => el('li', {}, line)));
   return el('fieldset', {}, el('legend', {}, 'nihongo update on this device'),
     el('p', {}, `${waiting} to complete, ${work.length - waiting} ready for new practice sentences.`),
-    el('div', { class: 'row' },
-      el('button', { type: 'button', class: 'primary', onclick: copy }, `Copy for Claude (${batch.length === work.length ? work.length : `${batch.length} of ${work.length}`})`),
-      el('button', { type: 'button', onclick: () => openPasteForm(review) }, 'Paste answer')),
-    el('ol', {},
-      el('li', {}, 'Tap Copy for Claude.'),
-      el('li', {}, 'In the Claude app, start a new chat, paste and send.'),
-      el('li', {}, 'Copy the answer with the copy button on the code block.'),
-      el('li', {}, 'Come back here and tap Paste answer.')),
-    batch.length < work.length ? el('p', { class: 'muted' }, 'After importing, the next part is ready to copy here. You can stop after any part.') : '');
+    el('button', { type: 'button', class: 'primary wide', onclick: guard('Sending', () => sendFile(everything)) }, `Send everything to Claude (${work.length})`),
+    el('div', { class: 'row' }, el('button', { type: 'button', onclick: openFile }, 'Open answer file')),
+    steps('Tap Send and choose Claude. Send the file in a new chat.', 'Wait until Claude gives you a file. Download it.', 'Come back here and tap Open answer file.'),
+    el('details', {}, el('summary', {}, 'No file from Claude? Copy and paste instead'),
+      el('div', { class: 'row' },
+        el('button', { type: 'button', onclick: guard('Copying', async () => {
+          await navigator.clipboard.writeText(onePart);
+          showMessage('Copied. Paste it into a new Claude chat.');
+        }) }, `Copy ${part.length} of ${work.length}`),
+        el('button', { type: 'button', onclick: () => openPasteForm(review) }, 'Paste answer')),
+      el('p', { class: 'muted' }, 'This goes in parts. After importing, the next part is ready to copy.')));
 }

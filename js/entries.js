@@ -3,6 +3,7 @@
 // entry.user        the first thing the user typed - never rewritten
 // entry.edits       later changes by the user, one per field: { meaning: { value, at } } - these always win
 // entry.completion  what Claude added in an update, or null
+// entry.replacedBy  ids of the entries that took over, for one that was removed while tidying up
 // completion.basedOn is the text version it was written for. If the user has changed the word itself since then,
 // the completion no longer counts and the entry is waiting again.
 import { hasKanji, isKana, scriptOf, stripPunctuation, toKana, toRomaji } from './romaji.js';
@@ -57,6 +58,15 @@ export function needsNewPractice(entry, now) {
   return !done.practice?.length || done.completedAt < oldest;
 }
 
+/** Where an entry's content is now: itself, or what replaced it. Empty if it is really gone. */
+export function findLive(byId, id, seen = new Set()) {
+  const entry = byId.get(id);
+  if (!entry || seen.has(id)) return [];
+  seen.add(id);
+  const next = entry.deletedAt ? entry.replacedBy ?? [] : entry.kind === 'parked' && currentCompletion(entry)?.sortedInto;
+  return next ? next.flatMap((nextId) => findLive(byId, nextId, seen)) : [entry];
+}
+
 export const isWaiting = (entry) => !entry.deletedAt && !currentCompletion(entry);
 
 /** What the screens show for a word: the user's edits first, then Claude's version, then the first input. */
@@ -70,6 +80,7 @@ export function wordView(entry) {
     romaji: done?.romaji ?? typed.romaji,
     meaning: entry.edits.meaning?.value ?? done?.meaning ?? input.meaning,
     category: input.category ?? done?.category ?? '',
+    order: done?.order ?? 0,
     note: input.note,
     done,
   };
@@ -81,6 +92,7 @@ export function grammarView(entry) {
   return {
     title: done?.title ?? input.text.split('\n')[0],
     category: input.category ?? done?.topic ?? '',
+    order: done?.order ?? 0,
     done,
   };
 }
@@ -127,7 +139,7 @@ export function findCorrections(entry, completion) {
 export function matchesSearch(entry, query) {
   const wanted = query.trim().normalize('NFKC').toLowerCase();
   if (!wanted) return true;
-  const { done, ...shown } = entry.kind === 'word' ? wordView(entry) : grammarView(entry);
+  const { done, order, ...shown } = entry.kind === 'word' ? wordView(entry) : grammarView(entry);
   return [...Object.values(shown), currentInput(entry).text, entry.user.text, done?.explanation ?? '']
     .some((part) => part.toLowerCase().includes(wanted));
 }

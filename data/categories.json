@@ -1,11 +1,12 @@
 {
   "word": [
-    "Time", "Weather & seasons", "Food & drink", "People & family", "Body & health", "Places", "Travel & transport",
-    "Home & objects", "Clothes & colours", "Work", "School & study", "Numbers & counting", "Nature & animals",
-    "Hobbies", "Actions", "Descriptions", "Greetings & phrases", "Question & pointing words", "Other"
+    "Greetings & phrases", "Question words", "Numbers & counting", "Days of the week", "Time & dates", "How often & how much",
+    "Weather & seasons", "People & family", "Places", "Position", "Home & objects", "Food & drink", "Clothes", "Colours",
+    "Work & school", "Animals & nature", "Travel & transport", "Hobbies", "Body & health", "Actions", "Describing words", "Other"
   ],
   "grammar": [
-    "Particles", "Tenses & past", "Verbs", "Adjectives", "Sentence basics", "Questions", "Requests & permission",
-    "Counting & time", "Comparing", "Connecting sentences", "Other"
+    "1. Basic sentence", "2. This, that, here", "3. Describing things", "4. Question words", "5. There is, and where",
+    "6. Doing things", "7. Past", "8. Time and how long", "9. Joining sentences", "10. Requests and permission",
+    "11. Comparing", "Other"
   ]
 }

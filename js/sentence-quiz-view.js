@@ -1,5 +1,6 @@
 // The grammar quiz and the Japanese test: the same screen with different questions.
 import { mixedAnswer } from './answer-controls.js';
+import { inStudyOrder, loadCategories } from './categories.js';
 import { openDeck, readSize, sizeSelect } from './deck.js';
 import { el, field, ja } from './dom.js';
 import { guard } from './errors.js';
@@ -39,23 +40,30 @@ async function startRound(screen, questions, deckName, size, leave) {
   });
 }
 
-function sentenceQuiz({ deckName, kinds, settingsName, intro, canChooseNote }) {
+function sentenceQuiz({ deckName, kinds, settingsName, intro, canChoosePart }) {
   return async (box, screen, leave) => {
-    const [entries, saved] = await Promise.all([loadEntries(), loadMeta(settingsName, {})]);
-    const settings = { size: '10', noteId: '', ...saved };
+    const [entries, saved, categories] = await Promise.all([loadEntries(), loadMeta(settingsName, {}), loadCategories()]);
+    // `part` is a grammar step, the id of one note, or empty for everything.
+    const settings = { size: '10', part: '', ...saved };
     const all = practiceQuestions(entries, kinds);
-    const titles = new Map(all.map(({ noteId, title }) => [noteId, title]));
-    if (!titles.has(settings.noteId)) settings.noteId = '';
-    const selected = () => all.filter(({ noteId }) => !settings.noteId || noteId === settings.noteId);
+    const steps = inStudyOrder(categories.grammar, all.map(({ topic }) => topic));
+    const isInPart = ({ noteId, topic }) => [noteId, topic].includes(settings.part);
+    if (!all.some(isInPart)) settings.part = '';
+    const selected = () => all.filter((question) => !settings.part || isInPart(question));
+    const stepOptions = (step) => {
+      const titles = new Map(all.filter(({ topic }) => topic === step).map(({ noteId, title }) => [noteId, title]));
+      return el('optgroup', { label: step }, el('option', { value: step }, `Whole step ${step}`),
+        [...titles].map(([id, title]) => el('option', { value: id }, title)));
+    };
 
     const count = el('p', { class: 'muted' });
     const start = el('button', { class: 'primary wide', type: 'button', onclick: guard('Starting the quiz', async () => {
       await saveMeta(settingsName, settings);
       await startRound(screen, selected(), deckName, settings.size, leave);
     }) }, 'Start');
-    const note = el('select', { onchange: (event) => { settings.noteId = event.target.value; refresh(); } },
-      el('option', { value: '' }, 'All my grammar'), [...titles].map(([id, title]) => el('option', { value: id }, title)));
-    note.value = settings.noteId;
+    const part = canChoosePart && el('select', { onchange: (event) => { settings.part = event.target.value; refresh(); } },
+      el('option', { value: '' }, 'All my grammar'), steps.map(stepOptions));
+    if (part) part.value = settings.part;
 
     function refresh() {
       const total = selected().length;
@@ -68,13 +76,13 @@ function sentenceQuiz({ deckName, kinds, settingsName, intro, canChooseNote }) {
     box.replaceChildren(
       start, count,
       field('How many', sizeSelect(settings.size, (event) => { settings.size = event.target.value; refresh(); })),
-      canChooseNote ? field('Grammar', note) : '',
+      part ? field('Step or note', part) : '',
       el('p', { class: 'muted' }, intro),
     );
   };
 }
 
 export const renderGrammarQuiz = sentenceQuiz({ deckName: 'grammar', kinds: ['grammar'], settingsName: 'grammarQuizSettings',
-  intro: 'Questions about your grammar notes.', canChooseNote: true });
+  intro: 'Questions about your grammar notes.', canChoosePart: true });
 export const renderJapaneseTest = sentenceQuiz({ deckName: 'test', kinds: ['word', 'grammar'], settingsName: 'testSettings',
-  intro: 'Whole sentences with your words and grammar mixed: missing words, particles, forms and word order.', canChooseNote: false });
+  intro: 'Whole sentences with your words and grammar mixed: missing words, particles, forms and word order.', canChoosePart: false });
