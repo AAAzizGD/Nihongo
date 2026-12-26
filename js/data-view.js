@@ -1,10 +1,11 @@
-// Update tab: export for the PC or as a backup, and import with review.
+// Update tab: update with Claude, export as a backup or for the PC, and import with review.
 import { el, showMessage, tick } from './dom.js';
 import { currentInput, grammarView, isWaiting, lastChangedAt, wordView } from './entries.js';
 import { guard } from './errors.js';
 import { applyImport, describeImport, makeDatabaseFile, readDatabaseFile } from './merge.js';
 import { offlineStatus } from './offline.js';
 import { parkButton, parkedList } from './parked-view.js';
+import { phoneUpdateBox } from './phone-update-view.js';
 import { loadDatabase, loadMeta, requestSafeStorage, saveDatabase, saveMeta } from './store.js';
 
 function deviceName() {
@@ -34,8 +35,9 @@ function describeCompleted(entry) {
   return `${kanji || kana} (${romaji}) – ${meaning} · ${category}`;
 }
 
-function renderReview(screen, fileName, incoming, local) {
-  const { sorted, completed, added, edited, deleted } = describeImport(local, incoming);
+/** `problems` are lines about anything that was left out. */
+function renderReview(screen, source, incoming, local, problems = []) {
+  const { sorted, duplicates, newPractice, completed, added, edited, deleted } = describeImport(local, incoming);
   const rejected = new Set();
   const corrected = completed.filter(({ corrections }) => corrections.length);
   const plain = completed.filter(({ corrections }) => !corrections.length);
@@ -57,8 +59,12 @@ function renderReview(screen, fileName, incoming, local) {
 
   screen.replaceChildren(
     el('h1', {}, 'Check before importing'),
-    el('p', { class: 'muted' }, fileName),
+    el('p', { class: 'muted' }, source),
+    problems.length ? el('fieldset', {}, el('legend', {}, `Left out (${problems.length})`), problems.map((line) => el('p', {}, line))) : '',
     el('p', {}, `New: ${added}. Edited on another device: ${edited}. Deleted there: ${deleted}.`),
+    newPractice ? el('p', {}, `New practice questions for ${newPractice} entries you already have.`) : '',
+    duplicates.length ? el('fieldset', {}, el('legend', {}, `Possible duplicates (${duplicates.length})`),
+      duplicates.map((line) => el('p', {}, line)), el('p', { class: 'muted' }, 'Import them, then delete the one you do not need on the Words tab.')) : '',
     sorted.length ? el('fieldset', {}, el('legend', {}, `Parked ideas sorted (${sorted.length})`),
       sorted.map(({ text, into }) => el('p', {}, `${text} → ${into.join(', ')}`))) : '',
     corrected.length ? el('fieldset', {}, el('legend', {}, `Corrected by Claude (${corrected.length})`), corrected.map(reviewRow)) : '',
@@ -83,6 +89,9 @@ export async function renderData(screen) {
       if (chosen) renderReview(screen, chosen.name, readDatabaseFile(await chosen.text()), await loadDatabase());
     }) });
 
+  const updateBox = await phoneUpdateBox(live, async (incoming, problems) =>
+    renderReview(screen, 'Claude’s answer', incoming, await loadDatabase(), problems));
+
   screen.replaceChildren(
     el('h1', {}, 'Update & backup'),
     el('p', {}, `${live.filter(({ kind }) => kind === 'word').length} words, ${live.filter(({ kind }) => kind === 'grammar').length} grammar notes. `
@@ -90,18 +99,18 @@ export async function renderData(screen) {
     notBackedUp ? el('p', { class: 'notice' }, `${notBackedUp} changes are only on this device. Export to back them up.`) : '',
     el('p', { class: 'muted' }, lastExportAt ? `Last export: ${new Date(lastExportAt).toLocaleString()}` : 'Never exported.'),
     offlineStatus,
+    updateBox,
     parkedList(live, () => renderData(screen)),
     el('div', { class: 'row' },
       el('button', { class: 'primary', onclick: guard('Exporting', () => exportDatabase(screen)) }, 'Export'),
       el('button', { onclick: () => file.click() }, 'Import'),
       parkButton(() => renderData(screen))),
     file,
-    el('h2', {}, 'How to update'),
-    el('ol', {},
+    el('details', {}, el('summary', {}, 'Update on the PC instead'), el('ol', {},
       el('li', {}, 'Tap Export. The file goes to Downloads.'),
       el('li', {}, 'Copy it to database\\inbox in the project folder on the PC.'),
       el('li', {}, 'Open a Claude chat there and say “nihongo update”.'),
-      el('li', {}, 'Copy the new file from database\\outbox to this device and tap Import.')),
+      el('li', {}, 'Copy the new file from database\\outbox to this device and tap Import.'))),
     el('p', { class: 'muted' }, 'Import adds to what you have. Words added in the meantime are kept.'),
   );
 }

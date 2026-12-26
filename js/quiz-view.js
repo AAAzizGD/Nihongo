@@ -1,16 +1,17 @@
 // Quiz tab: choose a quiz, then its settings.
 import { el } from './dom.js';
 import { guard } from './errors.js';
-import { renderGrammarQuiz } from './grammar-quiz-view.js';
 import { renderKanaQuiz } from './kana-quiz-view.js';
 import { offlineStatus } from './offline.js';
+import { renderGrammarQuiz, renderJapaneseTest } from './sentence-quiz-view.js';
 import { loadMeta, saveMeta } from './store.js';
 import { renderWordQuiz } from './word-quiz-view.js';
 
 const QUIZZES = {
   kana: { label: 'Kana', render: renderKanaQuiz },
-  words: { label: 'My words', render: renderWordQuiz },
+  words: { label: 'Words', render: renderWordQuiz },
   grammar: { label: 'Grammar', render: renderGrammarQuiz },
+  test: { label: 'Test', render: renderJapaneseTest },
 };
 
 export async function renderQuiz(screen) {

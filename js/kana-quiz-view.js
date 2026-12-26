@@ -19,6 +19,8 @@ function startRound(screen, settings, questions, stats, leave) {
   const isToKana = ({ direction }) => direction === 'toKana';
   playRound(screen, {
     length: ROUND_LENGTH,
+    // A single sound has no translation to read.
+    isQuick: settings.level === 'sounds',
     stats,
     next() {
       const question = pickQuestion(questions, stats, recent);

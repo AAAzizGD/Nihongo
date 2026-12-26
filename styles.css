@@ -92,11 +92,16 @@ button.choice { width: 100%; margin-bottom: .45rem; font-size: 1.2rem; }
 .tile-line { display: flex; flex-wrap: wrap; gap: .4rem; min-height: 3.6rem; padding: .3rem; margin-bottom: .8rem; border-bottom: 2px solid var(--line); }
 .kanji-large { font-size: 5.5rem; line-height: 1.2; text-align: center; }
 .kanji-set { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .3rem .9rem .8rem; margin-bottom: .5rem; }
-.kanji-set summary { min-height: 2.6rem; line-height: 2.6rem; cursor: pointer; }
 .kanji-set summary .tag { margin-left: .6rem; }
 .kanji-set > button { width: 100%; }
 .kanji-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; margin: .4rem 0 .8rem; }
 .kanji-grid button { font-size: 1.7rem; padding: .2rem; min-height: 3.4rem; }
 .kanji-grid button.known { border: 2px solid var(--good); }
+.parked .pre { flex: 1; }
+.ratings button { line-height: 1.2; font-weight: 600; }
+.ratings small { display: block; font-weight: 400; color: var(--muted); }
+.ratings .hard { border-color: var(--bad); }
+.ratings .easy { border-color: var(--good); }
+details > summary { min-height: 2.6rem; line-height: 2.6rem; cursor: pointer; }
 .parked { display: flex; gap: .6rem; align-items: center; justify-content: space-between; }
 .flip-card { width: 100%; min-height: 13rem; font-size: 1.6rem; display: grid; place-content: center; text-align: center; overflow-wrap: anywhere; }

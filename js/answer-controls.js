@@ -6,6 +6,7 @@
 //   needsCheck(question)  false if tapping an answer is enough
 import { el, ja } from './dom.js';
 import { makeKanaPad } from './kana-pad.js';
+import { shuffle } from './shuffle.js';
 
 /** One text box that stays on screen for the whole round, so the phone keyboard stays open. */
 export function typedAnswer({ language, padScript = () => null }) {
@@ -29,10 +30,8 @@ export function typedAnswer({ language, padScript = () => null }) {
   };
 }
 
-const shuffled = (items) => items.map((item) => ({ item, order: Math.random() })).sort((a, b) => a.order - b.order).map(({ item }) => item);
-
 function choiceButtons(question, choose) {
-  return shuffled(question.choices).map((choice) => el('button', {
+  return shuffle(question.choices).map((choice) => el('button', {
     type: 'button', class: 'choice', lang: 'ja', onclick: (event) => choose(choice, event.target.form),
   }, choice));
 }
@@ -41,7 +40,7 @@ function choiceButtons(question, choose) {
 function wordTiles(question, setAnswer) {
   const placed = [];
   const line = el('div', { class: 'tile-line', lang: 'ja', 'aria-label': 'Your sentence' });
-  const tiles = shuffled(question.words).map((word) => el('button', { type: 'button', class: 'tile', onclick: (event) => {
+  const tiles = shuffle(question.words).map((word) => el('button', { type: 'button', class: 'tile', onclick: (event) => {
     placed.push({ word, tile: event.currentTarget });
     refresh();
   } }, ja(word)));
@@ -58,8 +57,8 @@ function wordTiles(question, setAnswer) {
   return [line, el('div', { class: 'tiles' }, tiles)];
 }
 
-/** Buttons for grammar questions: pick one, or build the sentence. */
-export function tappedAnswer() {
+/** Buttons: pick one, or build the sentence. */
+function tappedAnswer() {
   const node = el('div');
   let answer = '';
   const choose = (choice, form) => { answer = choice; form.requestSubmit(); };
@@ -73,6 +72,26 @@ export function tappedAnswer() {
       answer = '';
       node.replaceChildren(...(question.type === 'order'
         ? wordTiles(question, (text) => { answer = text; }) : choiceButtons(question, choose)));
+    },
+  };
+}
+
+/** For sentence questions: a text box if the word has to be typed, buttons for the rest. */
+export function mixedAnswer() {
+  const typed = typedAnswer({ language: () => 'en' });
+  const tapped = tappedAnswer();
+  const node = el('div');
+  let current = tapped;
+  return {
+    node,
+    below: '',
+    needsCheck: ({ type }) => type !== 'choice',
+    read: () => current.read(),
+    lock: () => current.lock(),
+    ask(question) {
+      current = question.type === 'write' ? typed : tapped;
+      node.replaceChildren(current.node);
+      current.ask(question);
     },
   };
 }

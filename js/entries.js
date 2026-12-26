@@ -30,7 +30,7 @@ export function textVersion(entry) {
 }
 
 export function lastChangedAt(entry) {
-  return [entry.createdAt, entry.deletedAt ?? '', ...Object.values(entry.edits).map(({ at }) => at)].sort().at(-1);
+  return [entry.createdAt, entry.deletedAt ?? '', entry.completion?.completedAt ?? '', ...Object.values(entry.edits).map(({ at }) => at)].sort().at(-1);
 }
 
 /** Kana and romaji worked out offline from whatever the user typed (romaji, kana or kanji). */
@@ -44,6 +44,17 @@ export function readTypedWord(text, isLoanword) {
 
 export function currentCompletion(entry) {
   return entry.completion?.basedOn === textVersion(entry) ? entry.completion : null;
+}
+
+// Older practice sentences are replaced at an update, so the user learns the word and not the question.
+const PRACTICE_DAYS = 4;
+
+/** True for a completed entry whose practice sentences are missing or old. tools/database_rules.py has the same rule. */
+export function needsNewPractice(entry, now) {
+  const done = currentCompletion(entry);
+  if (!done || entry.deletedAt || entry.kind === 'parked') return false;
+  const oldest = new Date(new Date(now) - PRACTICE_DAYS * 86_400_000).toISOString();
+  return !done.practice?.length || done.completedAt < oldest;
 }
 
 export const isWaiting = (entry) => !entry.deletedAt && !currentCompletion(entry);
@@ -77,6 +88,7 @@ export function grammarView(entry) {
 /** Values to pre-fill the edit form with. */
 export function editableFields(entry) {
   const input = currentInput(entry);
+  if (entry.kind === 'parked') return { text: input.text };
   if (entry.kind === 'grammar') return { text: input.text, category: grammarView(entry).category };
   const view = wordView(entry);
   return {

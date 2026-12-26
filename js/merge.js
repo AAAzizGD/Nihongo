@@ -44,9 +44,14 @@ const isExample = (value) => ['japanese', 'kana', 'romaji', 'english'].every((fi
 function isPracticeItem(item) {
   if (!isText(item?.english)) return false;
   if (item.type === 'order') return isTextList(item.words) && (item.alsoRight === undefined || isTextList(item.alsoRight));
+  if (item.type === 'write') {
+    return [item.question, item.hint, item.answer].every(isText) && (item.alsoRight === undefined || isTextList(item.alsoRight));
+  }
   return item.type === 'choice' && [item.instruction, item.question, item.answer].every(isText)
     && isTextList(item.choices) && item.choices.includes(item.answer);
 }
+
+const isPractice = (value) => value === undefined || (Array.isArray(value) && value.every(isPracticeItem));
 
 function isValidCompletion(kind, completion) {
   if (completion === null) return true;
@@ -57,14 +62,14 @@ function isValidCompletion(kind, completion) {
     return hasTexts(['title', 'topic', 'explanation'])
       && ['formation', 'mistakes', 'links'].every((field) => isTextList(completion[field]))
       && Array.isArray(completion.examples) && completion.examples.every(isExample)
-      && (completion.practice === undefined || (Array.isArray(completion.practice) && completion.practice.every(isPracticeItem)));
+      && isPractice(completion.practice);
   }
   return hasTexts(['kanji', 'kana', 'romaji', 'meaning', 'wordType', 'verbGroup', 'category', 'note'])
-    && isExample(completion.example)
+    && isExample(completion.example) && isPractice(completion.practice)
     && (completion.forms === null || (typeof completion.forms === 'object' && Object.values(completion.forms).every(isText)));
 }
 
-function isValidEntry(entry) {
+export function isValidEntry(entry) {
   if (!entry || !isText(entry.id) || !['word', 'grammar', 'parked'].includes(entry.kind) || !isText(entry.createdAt)) return false;
   if (entry.deletedAt !== null && !isText(entry.deletedAt)) return false;
   const typesByField = entry.kind === 'word'
@@ -96,6 +101,14 @@ export function makeDatabaseFile(database, now) {
   return JSON.stringify({ format: FORMAT, version: VERSION, exportedAt: now, ...database }, null, 1);
 }
 
+/** True if a later update only added practice questions, so there is nothing to review. */
+function hasOnlyNewPractice(before, after) {
+  if (!before) return false;
+  const rest = ({ practice, completedAt, ...fields }) => fields;
+  const [first, second] = [rest(before), rest(after)];
+  return Object.keys({ ...first, ...second }).every((field) => JSON.stringify(first[field]) === JSON.stringify(second[field]));
+}
+
 /** Compares before and after an import, for the review screen. */
 export function describeImport(local, incoming) {
   const localById = new Map(local.entries.map((entry) => [entry.id, entry]));
@@ -107,16 +120,23 @@ export function describeImport(local, incoming) {
     const done = currentCompletion(entry);
     return done && done.completedAt !== localById.get(entry.id)?.completion?.completedAt;
   });
-  const completed = updated.filter(({ kind }) => kind !== 'parked');
+  const reviewable = updated.filter(({ kind }) => kind !== 'parked');
+  const completed = reviewable.filter(({ id, completion }) => !hasOnlyNewPractice(localById.get(id)?.completion, completion));
   const nameOf = (entry) => (entry.kind === 'word' ? wordView(entry).kana : grammarView(entry).title);
   const sorted = updated.filter(({ kind }) => kind === 'parked').map((entry) => ({
     text: currentInput(entry).text,
     into: live.filter(({ id }) => entry.completion.sortedInto.includes(id)).map(nameOf),
   }));
+  // The same sound can be another word (今 and 居間), so this is only pointed out.
+  const duplicates = completed.filter(({ kind }) => kind === 'word').flatMap((entry) => live
+    .filter((other) => other.kind === 'word' && other.id !== entry.id && wordView(other).kana === wordView(entry).kana)
+    .map((other) => `${wordView(entry).kana} (${wordView(entry).meaning}): you also have it as “${wordView(other).meaning}”`));
   const isEdited = (entry) => Object.entries(entry.edits)
     .some(([field, { at }]) => at !== localById.get(entry.id).edits[field]?.at);
   return {
     sorted,
+    duplicates,
+    newPractice: reviewable.length - completed.length,
     completed: completed.map((entry) => ({ entry, corrections: findCorrections(entry, entry.completion) })),
     added: live.length - known.length,
     edited: known.filter(isEdited).length,

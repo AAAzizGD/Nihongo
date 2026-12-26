@@ -17,6 +17,7 @@ const IGNORE_NEXT_MS = 400;
  *   mark(question, answer)  { result: 'right' | 'wrong' | 'retry', hint }
  *   solution(question)      the right answer, as a list of nodes
  *   stats             Map of statistics by key
+ *   isQuick           true to go on by itself after a right answer
  *   canOverrule       true to offer "I was right" after a wrong answer
  *   onAnswered(question)    optional
  *   again(), leave()
@@ -87,7 +88,7 @@ export function playRound(screen, round) {
       hint ? el('div', { class: 'muted' }, hint) : '',
       !isRight && round.canOverrule ? el('button', { type: 'button', onclick: overrule }, 'I was right') : '',
     );
-    if (isRight && !hint) nextTimer = setTimeout(() => { if (screen.contains(questionBox)) ask(); }, NEXT_AFTER_RIGHT_MS);
+    if (round.isQuick && isRight && !hint) nextTimer = setTimeout(() => { if (screen.contains(questionBox)) ask(); }, NEXT_AFTER_RIGHT_MS);
 
     statBefore = stats.get(question.key);
     await record(isRight);

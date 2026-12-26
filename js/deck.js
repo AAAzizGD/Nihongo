@@ -1,14 +1,11 @@
 // Chooses which cards or questions come next, so that everything is seen once before anything repeats.
 import { el } from './dom.js';
+import { shuffle } from './shuffle.js';
 import { loadMeta, saveMeta } from './store.js';
 
 // At most this share of a round is things answered wrong last time; the rest is new to this pass.
 const WEAK_SHARE = 0.25;
 const SIZES = [10, 20, 50, 100];
-
-function shuffle(items, random) {
-  return items.map((item) => ({ item, order: random() })).sort((a, b) => a.order - b.order).map(({ item }) => item);
-}
 
 /**
  * Picks `count` ids at random. `seen` holds the ids already shown in this pass.
