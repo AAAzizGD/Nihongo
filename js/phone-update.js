@@ -1,7 +1,7 @@
 // "nihongo update" without the PC: the text to paste into a Claude chat, and reading Claude's answer. No screen code.
 import { completionProblems } from './completion-rules.js';
 import { isValidEntry } from './merge.js';
-import { currentCompletion, currentInput, findLive, grammarView, isWaiting, needsNewPractice, newGrammar, newWord, textVersion, wordView } from './entries.js';
+import { currentCompletion, currentInput, findLive, findRepeated, grammarView, isWaiting, needsNewPractice, newGrammar, newWord, practiceDate, textVersion, wordView } from './entries.js';
 
 // A pasted answer must stay short enough for a chat. An answer in a file has no such limit. A grammar note takes about three times the text of a word.
 const BATCH_SIZE = 20;
@@ -15,10 +15,11 @@ const CHANGEABLE = ['category', 'topic', 'order', 'title', 'explanation', 'pract
 const shortId = (entry) => `${entry.id.slice(0, 8)}-${Date.parse(textVersion(entry)).toString(36)}`;
 
 /** Everything an update can do now: waiting entries first, then the oldest practice sentences. */
-export function listWork(entries, now) {
+export function listWork(entries, now, stats) {
+  const repeated = findRepeated(stats);
   const waiting = entries.filter(isWaiting).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  const old = entries.filter((entry) => needsNewPractice(entry, now))
-    .sort((a, b) => a.completion.completedAt.localeCompare(b.completion.completedAt));
+  const old = entries.filter((entry) => needsNewPractice(entry, now, repeated))
+    .sort((a, b) => practiceDate(a.completion).localeCompare(practiceDate(b.completion)));
   return [...waiting, ...old];
 }
 
@@ -29,7 +30,8 @@ export function nextBatch(work) {
   return tooLate === -1 ? work : work.slice(0, Math.max(1, tooLate));
 }
 
-const sentenceOf = ({ type, words, question }) => (type === 'order' ? words.join(' ') : question);
+const sentenceOf = ({ type, words, question, parts }) =>
+  (type === 'order' ? words : type === 'sentence' ? parts.map(({ kana }) => kana) : [question]).join(' ');
 
 function describeWork(entry) {
   const id = shortId(entry);
@@ -73,9 +75,10 @@ export function makeRequest(instructions, categories, work, entries, stats) {
 function combineAnswers(items) {
   const combined = new Map();
   for (const item of items) {
-    const { change, ...before } = combined.get(item?.id) ?? {};
+    const { change, alsoAdd = [], ...before } = combined.get(item?.id) ?? {};
     const { practice, ...rest } = item?.change || item?.practice ? item : { ...item, ...practiceOnly(item) };
-    combined.set(item?.id, { ...before, ...rest, change: { ...change, ...rest.change, ...(practice && { practice }) } });
+    combined.set(item?.id, { ...before, ...rest, change: { ...change, ...rest.change, ...(practice && { practice }) },
+      alsoAdd: [...alsoAdd, ...(Array.isArray(rest.alsoAdd) ? rest.alsoAdd : [])] });
   }
   return [...combined.values()];
 }
@@ -103,16 +106,36 @@ function fixFields(kind, fields, { categories, find }) {
   return fixed;
 }
 
-const complete = (entry, completion, context) => ({ ...entry, completion:
-  { ...entry.completion, ...fixFields(entry.kind, completion, context), completedAt: context.now, basedOn: textVersion(entry) } });
+function complete(entry, completion, context) {
+  const { practiceAt, ...before } = entry.completion ?? {};
+  const keepsSentences = before.practice && !completion.practice;
+  return { ...entry, completion: { ...before, ...fixFields(entry.kind, completion, context), completedAt: context.now, basedOn: textVersion(entry),
+    ...(keepsSentences && { practiceAt: practiceDate(entry.completion) }) } };
+}
 
 const makeEntries = (parts, createdAt, context) => parts.map(({ kind, user, completion }) =>
   complete(kind === 'word' ? newWord(user, createdAt) : newGrammar(user, createdAt), completion, context));
 
 const idsOf = (entries) => entries.map(({ id }) => id);
 
-/** What one answer does to its entry: { wrong: [problems] } or { result: [the entry, ...new entries] }. */
+/** False if this extra word was added before, so opening the same answer twice adds nothing. */
+const isNewExtra = (entry, { user }, earlier, { entries }) => !earlier.some((part) => part.user.text === user.text)
+  && !entries.some((known) => known.suggestedFrom === entry.id && known.user.text === user.text);
+
+/** What one answer does: { wrong: [problems] } or { result: [the entry, ...new entries] }, with the extra words it suggests. */
 function applyAnswer(entry, item, context) {
+  const { alsoAdd } = item;
+  if (!alsoAdd.length) return applyToEntry(entry, item, context);
+  const wrong = completionProblems('parked', { correctionNote: '', sortedInto: alsoAdd });
+  if (wrong.length) return { wrong: wrong.map((problem) => `extra word: ${problem}`) };
+  const extras = makeEntries(alsoAdd.filter((part, index) => isNewExtra(entry, part, alsoAdd.slice(0, index), context)), context.now, context)
+    .map((extra) => ({ ...extra, suggestedFrom: entry.id }));
+  const hasOnlyExtras = extras.length && !isWaiting(entry) && !item.completion && !item.mergeInto && !item.moveTo && !Object.keys(item.change).length;
+  const main = hasOnlyExtras ? { result: [entry] } : applyToEntry(entry, item, context);
+  return main.wrong ? main : { result: [...main.result, ...extras] };
+}
+
+function applyToEntry(entry, item, context) {
   const { now, find } = context;
   if (item.mergeInto) {
     const target = find(item.mergeInto);
@@ -157,7 +180,7 @@ export function readAnswer(text, entries, categories, now) {
     if (!entry) { problems.push(`${item?.id}: no such entry on this device`); continue; }
     const label = currentInput(entry).text.split('\n')[0];
     if (shortId(entry) !== item.id) { problems.push(`${label}: you changed it after sending, so it was left as it is`); continue; }
-    const { wrong, result } = applyAnswer(entry, item, { now, categories, find });
+    const { wrong, result } = applyAnswer(entry, item, { now, categories, find, entries });
     // Anything the import would refuse would also spoil every later backup.
     const reasons = wrong ?? (result.every(isValidEntry) ? [] : ['the answer has the wrong form']);
     if (!reasons.length) { results.set(entry.id, result); continue; }

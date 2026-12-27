@@ -52,12 +52,13 @@ async function sendFile(text) {
 
 /** `review(incoming, problems)` shows the result before anything is saved; `openFile()` lets the user pick the answer. */
 export async function phoneUpdateBox(entries, review, openFile) {
-  const work = listWork(entries, new Date().toISOString());
+  const stats = await loadStats();
+  const work = listWork(entries, new Date().toISOString(), stats);
   if (!work.length) return '';
   const part = nextBatch(work);
   const waiting = work.filter(isWaiting).length;
   // Made beforehand: sharing and copying are only allowed straight after the tap.
-  const [instructions, categories, stats] = await Promise.all([loadInstructions(), loadCategories(), loadStats()]);
+  const [instructions, categories] = await Promise.all([loadInstructions(), loadCategories()]);
   const requestFor = (chosen) => makeRequest(instructions, categories, chosen, entries, stats);
   const [everything, onePart] = [requestFor(work), requestFor(part)];
 

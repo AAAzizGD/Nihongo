@@ -64,8 +64,8 @@ export function pickQuestion(questions, statsByKey, recentKana, random = Math.ra
   return candidates[index === -1 ? candidates.length - 1 : index];
 }
 
-/** The new statistics record after one answer. */
-export function updateStat(stat, key, isRight, now) {
+/** The new statistics record after one answer. `madeAt` is only for practice sentences: when Claude wrote this one, to count its repeats. */
+export function updateStat(stat, key, isRight, now, madeAt) {
   const old = stat ?? { right: 0, wrong: 0, streak: 0 };
   return {
     key,
@@ -73,6 +73,7 @@ export function updateStat(stat, key, isRight, now) {
     wrong: old.wrong + (isRight ? 0 : 1),
     streak: isRight ? old.streak + 1 : 0,
     lastSeen: now,
+    ...(madeAt && { madeAt, times: stat?.madeAt === madeAt ? stat.times + 1 : 1 }),
   };
 }
 

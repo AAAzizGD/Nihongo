@@ -4,6 +4,7 @@
 // entry.edits       later changes by the user, one per field: { meaning: { value, at } } - these always win
 // entry.completion  what Claude added in an update, or null
 // entry.replacedBy  ids of the entries that took over, for one that was removed while tidying up
+// entry.suggestedFrom  id of the entry Claude was correcting when it suggested this extra word
 // completion.basedOn is the text version it was written for. If the user has changed the word itself since then,
 // the completion no longer counts and the entry is waiting again.
 import { hasKanji, isKana, scriptOf, stripPunctuation, toKana, toRomaji } from './romaji.js';
@@ -47,15 +48,34 @@ export function currentCompletion(entry) {
   return entry.completion?.basedOn === textVersion(entry) ? entry.completion : null;
 }
 
-// Older practice sentences are replaced at an update, so the user learns the word and not the question.
+// Older or repeated practice sentences are replaced at an update, so the user learns the word and not the question.
 const PRACTICE_DAYS = 4;
+const TIMES_REPEATED = 2;
 
-/** True for a completed entry whose practice sentences are missing or old. tools/database_rules.py has the same rule. */
-export function needsNewPractice(entry, now) {
+const practiceId = (id, madeAt) => `${id} ${madeAt}`;
+
+/** When Claude wrote the practice sentences. `practiceAt` is only there if a later update changed something else. */
+export const practiceDate = ({ practiceAt, completedAt }) => practiceAt ?? completedAt;
+
+/** Which practice, by entry and date, has a sentence the user already met again, in either direction. */
+export function findRepeated(stats) {
+  const counts = new Map();
+  const repeated = new Set();
+  for (const { key, madeAt, times } of stats.filter((stat) => stat.madeAt)) {
+    const [, id, index] = key.split(':');
+    const sentence = `${practiceId(id, madeAt)} ${index}`;
+    counts.set(sentence, (counts.get(sentence) ?? 0) + times);
+    if (counts.get(sentence) >= TIMES_REPEATED) repeated.add(practiceId(id, madeAt));
+  }
+  return repeated;
+}
+
+/** True for a completed entry whose practice sentences are missing, old or repeated. `repeated` comes from findRepeated. tools/database_rules.py has the same rule. */
+export function needsNewPractice(entry, now, repeated) {
   const done = currentCompletion(entry);
   if (!done || entry.deletedAt || entry.kind === 'parked') return false;
   const oldest = new Date(new Date(now) - PRACTICE_DAYS * 86_400_000).toISOString();
-  return !done.practice?.length || done.completedAt < oldest;
+  return !done.practice?.length || practiceDate(done) < oldest || repeated.has(practiceId(entry.id, practiceDate(done)));
 }
 
 /** Where an entry's content is now: itself, or what replaced it. Empty if it is really gone. */

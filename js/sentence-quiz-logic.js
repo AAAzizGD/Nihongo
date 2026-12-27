@@ -3,13 +3,15 @@
 //   choice  pick what fills the gap ＿ or the changed sentence
 //   order   put the words in order
 //   write   type the missing word
+//   sentence  a whole sentence, for the Sentences quiz (build-quiz-logic.js)
 import { markReading } from './answer-marking.js';
-import { grammarView, wordView } from './entries.js';
+import { grammarView, practiceDate, wordView } from './entries.js';
 
 // Typed the way they are said, which the kana alone does not show.
 const SPOKEN = { は: 'wa', へ: 'e' };
 
-export function practiceQuestions(entries, kinds) {
+/** Every practice item, with what the quizzes need to know about its entry. */
+export function allPractice(entries, kinds) {
   return entries.filter((entry) => kinds.includes(entry.kind) && !entry.deletedAt).flatMap((entry) => {
     const isWord = entry.kind === 'word';
     const view = isWord ? wordView(entry) : grammarView(entry);
@@ -18,6 +20,7 @@ export function practiceQuestions(entries, kinds) {
       ...item,
       noteId: entry.id,
       topic: view.category,
+      madeAt: practiceDate(view.done),
       title,
       romaji: item.answer === view.done.kana ? view.done.romaji : SPOKEN[item.answer] ?? '',
       // By place, not by sentence: something answered wrong comes back sooner in its next, different sentence.
@@ -25,6 +28,8 @@ export function practiceQuestions(entries, kinds) {
     }));
   });
 }
+
+export const practiceQuestions = (entries, kinds) => allPractice(entries, kinds).filter(({ type }) => type !== 'sentence');
 
 function markWritten({ answer, romaji, alsoRight = [] }, typed) {
   const first = markReading(typed, { kana: answer, romaji });

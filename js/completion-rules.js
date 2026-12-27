@@ -13,6 +13,7 @@ const missingTexts = (item, fields) => fields.filter((field) => !isText(item[fie
 const emptyTexts = (item, fields) => fields.filter((field) => !isFilled(item?.[field])).map((field) => `'${field}' is empty`);
 // A small っ at the end cannot be typed in romaji.
 const isTypable = (kana) => isKana(kana) && !/[っッ]$/.test(kana);
+const isSpacedKana = (text) => text.split(' ').every(isKana);
 const hasOneGap = (question) => question.split('＿').length === 2;
 const sameWords = (sentence, words) => [...sentence.split(' ')].sort().join(' ') === [...words].sort().join(' ');
 
@@ -32,7 +33,14 @@ function practiceProblems(item) {
     const others = item.alsoRight ?? [];
     return item.alsoRight !== null && isFilledList(others, 0) && [item.answer, ...others].every(isTypable) ? [] : ['the answers must be kana and not end in a small っ'];
   }
-  if (item.type !== 'choice') return ["'type' must be choice, order or write"];
+  if (item.type === 'sentence') {
+    if (!Array.isArray(item.parts) || item.parts.length < 2 || item.parts.some((part) => emptyTexts(part, ['kana', 'english']).length)) {
+      return ["needs at least 2 parts, each with 'kana' and 'english'"];
+    }
+    const sentences = [...item.parts.map(({ kana }) => kana), ...(item.alsoRight ?? [])];
+    return item.alsoRight !== null && isFilledList(sentences, 2) && sentences.every(isSpacedKana) ? [] : ['the sentence must be kana with single spaces and no punctuation'];
+  }
+  if (item.type !== 'choice') return ["'type' must be choice, order, write or sentence"];
   const problems = emptyTexts(item, ['instruction', 'question', 'answer']);
   if (problems.length) return problems;
   const { choices, answer, instruction, question } = item;

@@ -86,7 +86,11 @@ td, th { border-bottom: 1px solid var(--line); padding: .35rem .3rem; text-align
 th { color: var(--muted); }
 button.wide { width: 100%; }
 .switch button[aria-pressed=true] { background: var(--main); color: var(--on-main); border-color: var(--main); font-weight: 600; }
+.quiz-switch { display: grid; grid-template-columns: repeat(3, 1fr); }
 .question .prompt.long { font-size: 1.8rem; }
+.answer.sentence { font-size: 1.15rem !important; text-align: left; }
+.parts { margin: .5rem 0; font-size: 1rem; }
+.change-result { margin-top: 1.6rem; text-align: center; }
 button.choice { width: 100%; margin-bottom: .45rem; font-size: 1.2rem; }
 .tiles { display: flex; flex-wrap: wrap; gap: .45rem; justify-content: center; }
 .tile { font-size: 1.15rem; padding: .4rem .8rem; }

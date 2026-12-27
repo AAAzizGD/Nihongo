@@ -64,6 +64,10 @@ function isPracticeItem(item) {
   if (item.type === 'write') {
     return [item.question, item.hint, item.answer].every(isText) && (item.alsoRight === undefined || isTextList(item.alsoRight));
   }
+  if (item.type === 'sentence') {
+    return Array.isArray(item.parts) && item.parts.every((part) => isText(part?.kana) && isText(part.english))
+      && (item.alsoRight === undefined || isTextList(item.alsoRight));
+  }
   return item.type === 'choice' && [item.instruction, item.question, item.answer].every(isText)
     && isTextList(item.choices) && item.choices.includes(item.answer);
 }
@@ -91,6 +95,7 @@ export function isValidEntry(entry) {
   if (!entry || !isText(entry.id) || !['word', 'grammar', 'parked'].includes(entry.kind) || !isText(entry.createdAt)) return false;
   if (entry.deletedAt !== null && !isText(entry.deletedAt)) return false;
   if (entry.replacedBy !== undefined && !isTextList(entry.replacedBy)) return false;
+  if (entry.suggestedFrom !== undefined && !isText(entry.suggestedFrom)) return false;
   const typesByField = entry.kind === 'word'
     ? { text: 'string', isLoanword: 'boolean', meaning: 'string', note: 'string' } : { text: 'string' };
   const userIsValid = Object.entries(typesByField).every(([field, type]) => typeof entry.user?.[field] === type);
@@ -123,7 +128,7 @@ export function makeDatabaseFile(database, now) {
 /** True if an update only changed the practice questions or the place in the lists, so there is nothing to review. */
 function isOnlyRefreshed(before, after) {
   if (!before) return false;
-  const rest = ({ practice, completedAt, category, topic, order, ...fields }) => fields;
+  const rest = ({ practice, practiceAt, completedAt, category, topic, order, ...fields }) => fields;
   const [first, second] = [rest(before), rest(after)];
   return Object.keys({ ...first, ...second }).every((field) => JSON.stringify(first[field]) === JSON.stringify(second[field]));
 }
@@ -150,6 +155,7 @@ export function describeImport(local, incoming) {
   const duplicates = completed.filter(({ kind }) => kind === 'word').flatMap((entry) => live
     .filter((other) => other.kind === 'word' && other.id !== entry.id && wordView(other).kana === wordView(entry).kana)
     .map((other) => `${wordView(entry).kana} (${wordView(entry).meaning}): you also have it as “${wordView(other).meaning}”`));
+  const isSuggested = ({ id, suggestedFrom }) => suggestedFrom && !localById.has(id);
   const isEdited = (entry) => Object.entries(entry.edits)
     .some(([field, { at }]) => at !== localById.get(entry.id).edits[field]?.at);
   return {
@@ -157,7 +163,8 @@ export function describeImport(local, incoming) {
     tidied: removed.filter(({ replacedBy }) => replacedBy).map(wentTo),
     duplicates,
     refreshed: reviewable.length - completed.length,
-    completed: completed.map((entry) => ({ entry, corrections: findCorrections(entry, entry.completion) })),
+    suggested: completed.filter(isSuggested).map((entry) => ({ entry, from: findLive(mergedById, entry.suggestedFrom).map(nameOf).join(', ') })),
+    completed: completed.filter((entry) => !isSuggested(entry)).map((entry) => ({ entry, corrections: findCorrections(entry, entry.completion) })),
     added: live.length - known.length,
     edited: known.filter(isEdited).length,
     deleted: removed.filter(({ replacedBy }) => !replacedBy).length,
@@ -177,7 +184,8 @@ export function applyImport(local, incoming, rejectedIds) {
   }).map((entry) => ({ id: entry.id, targets: entry.replacedBy ?? entry.completion.sortedInto }));
 
   const rejected = new Set(rejectedIds);
-  const dropped = new Set();
+  // A refused suggestion was never the user's own word, so nothing of it is kept.
+  const dropped = new Set(merged.entries.filter(({ id, suggestedFrom }) => suggestedFrom && rejected.has(id) && !localById.has(id)).map(({ id }) => id));
   for (let before = -1; before !== rejected.size;) {
     before = rejected.size;
     for (const { id, targets } of moves) {

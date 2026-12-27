@@ -1,9 +1,10 @@
 // The grammar quiz and the Japanese test: the same screen with different questions.
 import { mixedAnswer } from './answer-controls.js';
-import { inStudyOrder, loadCategories } from './categories.js';
+import { loadCategories } from './categories.js';
 import { openDeck, readSize, sizeSelect } from './deck.js';
 import { el, field, ja } from './dom.js';
 import { guard } from './errors.js';
+import { isInPart, partSelect } from './grammar-part.js';
 import { playRound } from './quiz-round.js';
 import { markSentence, practiceQuestions, solvedSentence } from './sentence-quiz-logic.js';
 import { loadEntries, loadMeta, loadStats, saveMeta } from './store.js';
@@ -43,27 +44,17 @@ async function startRound(screen, questions, deckName, size, leave) {
 function sentenceQuiz({ deckName, kinds, settingsName, intro, canChoosePart }) {
   return async (box, screen, leave) => {
     const [entries, saved, categories] = await Promise.all([loadEntries(), loadMeta(settingsName, {}), loadCategories()]);
-    // `part` is a grammar step, the id of one note, or empty for everything.
     const settings = { size: '10', part: '', ...saved };
     const all = practiceQuestions(entries, kinds);
-    const steps = inStudyOrder(categories.grammar, all.map(({ topic }) => topic));
-    const isInPart = ({ noteId, topic }) => [noteId, topic].includes(settings.part);
-    if (!all.some(isInPart)) settings.part = '';
-    const selected = () => all.filter((question) => !settings.part || isInPart(question));
-    const stepOptions = (step) => {
-      const titles = new Map(all.filter(({ topic }) => topic === step).map(({ noteId, title }) => [noteId, title]));
-      return el('optgroup', { label: step }, el('option', { value: step }, `Whole step ${step}`),
-        [...titles].map(([id, title]) => el('option', { value: id }, title)));
-    };
+    if (!all.some((question) => isInPart(question, settings.part))) settings.part = '';
+    const selected = () => all.filter((question) => isInPart(question, settings.part));
 
     const count = el('p', { class: 'muted' });
     const start = el('button', { class: 'primary wide', type: 'button', onclick: guard('Starting the quiz', async () => {
       await saveMeta(settingsName, settings);
       await startRound(screen, selected(), deckName, settings.size, leave);
     }) }, 'Start');
-    const part = canChoosePart && el('select', { onchange: (event) => { settings.part = event.target.value; refresh(); } },
-      el('option', { value: '' }, 'All my grammar'), steps.map(stepOptions));
-    if (part) part.value = settings.part;
+    const part = canChoosePart && partSelect(all, categories, settings.part, (event) => { settings.part = event.target.value; refresh(); });
 
     function refresh() {
       const total = selected().length;

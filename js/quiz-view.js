@@ -1,6 +1,7 @@
 // Quiz tab: choose a quiz, then its settings.
 import { el } from './dom.js';
 import { guard } from './errors.js';
+import { renderSentenceQuiz } from './build-quiz-view.js';
 import { renderKanaQuiz } from './kana-quiz-view.js';
 import { offlineStatus } from './offline.js';
 import { renderGrammarQuiz, renderJapaneseTest } from './sentence-quiz-view.js';
@@ -12,6 +13,7 @@ const QUIZZES = {
   words: { label: 'Words', render: renderWordQuiz },
   grammar: { label: 'Grammar', render: renderGrammarQuiz },
   test: { label: 'Test', render: renderJapaneseTest },
+  sentences: { label: 'Sentences', render: renderSentenceQuiz },
 };
 
 export async function renderQuiz(screen) {
@@ -29,5 +31,5 @@ export async function renderQuiz(screen) {
   }
 
   await choose(await loadMeta('lastQuiz', 'kana'));
-  screen.replaceChildren(el('h1', {}, 'Quiz'), el('div', { class: 'row switch' }, buttons), place, offlineStatus);
+  screen.replaceChildren(el('h1', {}, 'Quiz'), el('div', { class: 'row switch quiz-switch' }, buttons), place, offlineStatus);
 }

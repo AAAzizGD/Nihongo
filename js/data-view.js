@@ -43,7 +43,7 @@ async function readFile(text, entries) {
 
 /** `problems` are lines about anything that was left out. */
 function renderReview(screen, source, incoming, local, problems = []) {
-  const { sorted, tidied, duplicates, refreshed, completed, added, edited, deleted } = describeImport(local, incoming);
+  const { sorted, tidied, duplicates, refreshed, suggested, completed, added, edited, deleted } = describeImport(local, incoming);
   const rejected = new Set();
   const corrected = completed.filter(({ corrections }) => corrections.length);
   const plain = completed.filter(({ corrections }) => !corrections.length);
@@ -74,6 +74,9 @@ function renderReview(screen, source, incoming, local, problems = []) {
     duplicates.length ? el('fieldset', {}, el('legend', {}, `Possible duplicates (${duplicates.length})`),
       duplicates.map((line) => el('p', {}, line)), el('p', { class: 'muted' }, 'Import them, then delete the one you do not need on the Words tab.')) : '',
     movedList('Parked ideas sorted', sorted, tickRow),
+    suggested.length ? el('fieldset', {}, el('legend', {}, `Extra words from corrections (${suggested.length})`),
+      el('p', { class: 'muted' }, 'Claude suggests these because of a correction. Untick the ones you do not want in your words.'),
+      suggested.map(({ entry, from }) => el('div', {}, tickRow(entry.id, describeCompleted(entry)), el('p', { class: 'muted' }, `Goes with: ${from}`)))) : '',
     corrected.length ? el('fieldset', {}, el('legend', {}, `Corrected by Claude (${corrected.length})`), corrected.map(reviewRow)) : '',
     plain.length ? el('fieldset', {}, el('legend', {}, `Completed (${plain.length})`), plain.map(reviewRow)) : '',
     completed.length || tidied.length ? el('p', { class: 'muted' }, 'Untick anything you do not agree with. It stays as it is now, together with what was moved along with it.') : '',
